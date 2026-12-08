@@ -418,6 +418,9 @@ function cleanPersonal_(raw, role, req, type, cfg, errors) {
   requireText_(personal.firstName, "Enter your legal first name.", errors);
   requireText_(personal.lastName, "Enter your legal last name.", errors);
   requireText_(personal.credentials, "Enter your credentials.", errors);
+  if (role.group === "Physician" && (SUMMIT_CONFIG.medicalStaffDegrees || []).indexOf(personal.credentials) === -1) {
+    errors.push("Medical staff credentials must be MD, DO, or DPM.");
+  }
   if (!emailOk_(personal.email)) errors.push("Enter a valid email address.");
   if (digits_(personal.phone).length < 10) errors.push("Enter a phone number.");
   if (!isoDateOk_(personal.dob) || personal.dob > addMonthsIso_(cfg.today, -216) || personal.dob < addMonthsIso_(cfg.today, -1200)) {
