@@ -618,6 +618,7 @@ async function prepareFile(file){
   const heic = /\.heic$/i.test(file.name) || /\.heif$/i.test(file.name) || /heic|heif/i.test(file.type || "");
   try { return await compressImage(file); }
   catch (err) {
+    if (file.type === "image/jpeg" || file.type === "image/png" || /\.jpe?g$/i.test(file.name) || /\.png$/i.test(file.name)) return file;
     if (heic) throw new Error(file.name + " could not be read. Please send a JPEG photo instead of HEIC.");
     throw new Error(file.name + " could not be prepared. Please try a JPEG or PDF.");
   }
@@ -638,7 +639,9 @@ async function compressImage(file){
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(bitmap, 0, 0, w, h);
   if (typeof bitmap.close === "function") bitmap.close();
-  const blob = await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("compress")), "image/jpeg", JPEG_QUALITY));
+  let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
+  if (!blob) blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.6));
+  if (!blob) throw new Error("compress");
   const base = String(file.name || "photo").replace(/\.[^.]+$/, "") || "photo";
   return new File([blob], base + ".jpg", { type: "image/jpeg" });
 }
@@ -656,40 +659,79 @@ async function loadBitmap(file){
     });
   } finally { URL.revokeObjectURL(url); }
 }
-function postJson(obj, onProgress){
-  const body = JSON.stringify(obj);
-  return new Promise((resolve, reject) => {
+function newId(){ return crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(16) + Math.random().toString(16).slice(2) + "abcd1234"); }
+function parseUploadResponse(text){
+  try {
+    const parsed = JSON.parse(text || "");
+    if (parsed && parsed.status && parsed.status !== "pending") return parsed;
+  } catch (err) { /* The redirect body was not JSON. */ }
+  return null;
+}
+function postXhr(body, onProgress){
+  return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", APPS_SCRIPT_URL);
     xhr.setRequestHeader("Content-Type", "text/plain;charset=utf-8");
+    xhr.timeout = 120000;
     if (xhr.upload && onProgress) xhr.upload.onprogress = (ev) => { if (ev.lengthComputable && ev.total > 0) onProgress(Math.min(99, (ev.loaded / ev.total) * 100)); };
-    xhr.onload = () => {
-      let parsed = null;
-      try { parsed = JSON.parse(xhr.responseText || ""); } catch (err) { parsed = null; }
-      if (!parsed) { reject(new Error("The request could not be completed. Try again.")); return; }
-      resolve(parsed);
-    };
-    xhr.onerror = () => reject(new Error("The upload could not be sent. Check your connection and try this file again."));
+    xhr.onload = () => resolve(parseUploadResponse(xhr.responseText));
+    xhr.onerror = () => resolve(null);
+    xhr.ontimeout = () => resolve(null);
     xhr.send(body);
   });
 }
+async function postFetch(body){
+  try {
+    const response = await fetch(APPS_SCRIPT_URL, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
+    return parseUploadResponse(await response.text());
+  } catch (err) { return null; }
+}
+async function confirmUpload(clientFileId, clientSubmissionId){
+  if (!clientFileId) return null;
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  const url = APPS_SCRIPT_URL + join + "clientFileId=" + encodeURIComponent(clientFileId) + "&clientSubmissionId=" + encodeURIComponent(clientSubmissionId || "");
+  const waits = [0, 800, 1600];
+  for (const wait of waits) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      const response = await fetch(url, { method: "GET", redirect: "follow" });
+      const parsed = parseUploadResponse(await response.text());
+      if (parsed && (parsed.status === "stored" || parsed.status === "chunk")) return parsed;
+    } catch (err) { /* Try the lookup again. */ }
+  }
+  return null;
+}
+async function postJson(obj, onProgress){
+  const body = JSON.stringify(obj);
+  const delays = [0, 1000, 3000];
+  for (let attempt = 0; attempt < delays.length; attempt++) {
+    if (delays[attempt]) await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    const confirmed = attempt ? await confirmUpload(obj.clientFileId, obj.clientSubmissionId) : null;
+    if (confirmed) return confirmed;
+    const posted = attempt === 1 ? await postFetch(body) : await postXhr(body, onProgress);
+    if (posted) return posted;
+    const after = await confirmUpload(obj.clientFileId, obj.clientSubmissionId);
+    if (after) return after;
+  }
+  throw new Error(obj.clientFileId ? "The upload could not be sent. Check your connection and try this file again." : "The request could not be completed. Try again.");
+}
 async function uploadPrepared(file, onProgress){
   if (onProgress) onProgress(8);
-  const chunkBytes = 4 * 1024 * 1024;
-  if (file.size <= 12 * 1024 * 1024) {
-    const result = await postJson({ action: "upload", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", name: file.name, mime: file.type || "application/octet-stream", data: await read64(file) }, onProgress);
+  const chunkRaw = 2 * 1024 * 1024;
+  if (file.size <= chunkRaw) {
+    const result = await postJson({ action: "upload", clientSubmissionId: S.clientId, clientFileId: newId(), honeypot: S.honeypot || "", name: file.name, mime: file.type || "application/octet-stream", data: await read64(file) }, onProgress);
     if (!result || result.status !== "stored" || !result.fileId) throw new Error((result && result.message) || "This file could not be uploaded.");
     if (onProgress) onProgress(100);
     return result.fileId;
   }
-  const uploadId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-  const total = Math.ceil(file.size / chunkBytes);
+  const uploadId = newId();
+  const total = Math.ceil(file.size / chunkRaw);
   for (let i = 0; i < total; i++) {
-    const slice = file.slice(i * chunkBytes, Math.min(file.size, (i + 1) * chunkBytes));
-    const result = await postJson({ action: "upload-chunk", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", uploadId, index: i, total, data: await read64(slice) }, pct => { if (onProgress) onProgress(((i + pct / 100) / total) * 100); });
+    const slice = file.slice(i * chunkRaw, Math.min(file.size, (i + 1) * chunkRaw));
+    const result = await postJson({ action: "upload-chunk", clientSubmissionId: S.clientId, clientFileId: newId(), honeypot: S.honeypot || "", uploadId, index: i, total, data: await read64(slice) }, (pct) => { if (onProgress) onProgress(((i + pct / 100) / total) * 100); });
     if (!result || result.status !== "chunk") throw new Error((result && result.message) || "This file could not be uploaded.");
   }
-  const done = await postJson({ action: "upload-finish", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", uploadId, total, name: file.name, mime: file.type || "application/octet-stream" });
+  const done = await postJson({ action: "upload-finish", clientSubmissionId: S.clientId, clientFileId: newId(), honeypot: S.honeypot || "", uploadId, total, name: file.name, mime: file.type || "application/octet-stream" });
   if (!done || done.status !== "stored" || !done.fileId) throw new Error((done && done.message) || "This file could not be uploaded.");
   if (onProgress) onProgress(100);
   return done.fileId;
