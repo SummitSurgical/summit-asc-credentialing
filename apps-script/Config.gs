@@ -194,30 +194,27 @@ SUMMIT_CONFIG.tempPrivilegesDays = 90;
 SUMMIT_CONFIG.appointmentTermMonths = 24;
 SUMMIT_CONFIG.reappointmentTermMonths = 24;
 SUMMIT_CONFIG.privilegeAttestation = "I certify that I have the training and current competence for each privilege I requested, and that I will practice only within the privileges Summit Surgical Center grants.";
+/* DRAFT WORDING FOR ADMIN REVIEW. Written to align with NAC 449.9865, NAC 449.9801(6), and 42 CFR 416.45. */
 SUMMIT_CONFIG.letterTemplates = {
   reviewNote: "DRAFT WORDING FOR ADMIN REVIEW",
+  medicalDirectorLabel: "Medical Director (recommendation)",
+  governingBodyLabel: "Chair, Governing Body (approval)",
   temporary: {
     title: "Temporary Privileges",
     paragraphs: [
-      "Summit Surgical Center grants temporary privileges so the practitioner named above may provide care while the initial appointment is completed.",
-      "Temporary privileges are limited to the procedures marked Granted below. They begin on the effective date and end on the end date unless Summit withdraws them sooner.",
-      "This grant is not a permanent appointment and does not create a right to a hearing if it is allowed to expire."
+      "Upon the recommendation of the Medical Director, and in accordance with the Medical Staff Bylaws and the criteria adopted by the Governing Body, Summit Surgical Center grants the practitioner named above temporary clinical privileges limited to the procedures marked Granted below, pending completion of the full credentialing process. These privileges are consistent with the practitioner's verified current Nevada licensure, professional experience, and authorized scope of practice. They begin on the effective date and expire on the end date (not to exceed 90 days) unless withdrawn sooner by the Governing Body. Temporary privileges are not a medical staff appointment. The practitioner may not perform any procedure or treatment for which privileges have not been granted."
     ]
   },
   initial: {
     title: "Initial Appointment",
     paragraphs: [
-      "The Governing Body of Summit Surgical Center appoints the practitioner named above to the medical staff in the category shown.",
-      "The appointment includes only the privileges marked Approved, including any conditions stated beside them. The practitioner will practice within those privileges and within the Medical Staff Bylaws.",
-      "The appointment begins on the start date and ends on the end date unless it is resigned or revoked earlier."
+      "Upon the recommendation of the Medical Director and after review of the verified credentials, the Governing Body of Summit Surgical Center appoints the practitioner named above to the medical staff in the category shown, in accordance with the Medical Staff Bylaws. Clinical privileges are granted only for the procedures marked Approved, including any listed conditions, and are consistent with the practitioner's verified licensure, training, experience, and authorized scope of practice. This appointment and these privileges are effective from the start date through the end date (24 months) and will be reappraised before they expire, at least every 24 months, unless resigned, restricted, or revoked sooner. The practitioner may not perform any procedure or treatment for which privileges have not been granted. A roster of these privileges will be maintained in the operating room files."
     ]
   },
   reappointment: {
     title: "Reappointment",
     paragraphs: [
-      "The Governing Body of Summit Surgical Center reappoints the practitioner named above to the medical staff in the category shown.",
-      "The reappointment includes only the privileges marked Approved, including any conditions stated beside them.",
-      "The reappointment begins on the start date and ends on the end date unless it is resigned or revoked earlier."
+      "Upon the recommendation of the Medical Director and following reappraisal of current competence, peer evaluation, and updated verification, the Governing Body of Summit Surgical Center reappoints the practitioner named above to the medical staff in the category shown, in accordance with the Medical Staff Bylaws. Clinical privileges are granted only for the procedures marked Approved, including any listed conditions, and are consistent with the practitioner's verified licensure, training, experience, and authorized scope of practice. This reappointment and these privileges are effective from the start date through the end date (24 months) and will be reappraised before they expire, at least every 24 months, unless resigned, restricted, or revoked sooner. The practitioner may not perform any procedure or treatment for which privileges have not been granted. A roster of these privileges will be maintained in the operating room files."
     ]
   }
 };
