@@ -3,13 +3,17 @@
  * Role rules live in Config.gs (same text as config.js).
  * Script Properties: see SETUP.md. Do not put secrets in this file.
  */
-/* exported doGet, doPost, setup, installTriggers, sendExpirationReminders, runQueuedChecks, refreshLeieMonthly, rescreenActiveMonthly */
+/* exported doGet, doPost, setup, installTriggers, sendExpirationReminders, runQueuedChecks, refreshLeieMonthly, rescreenActiveMonthly, purgeOldDrafts */
 /* global SUMMIT_CONFIG, requirementsFor, fluSeasonInfo_, fluDateOk_, PORTAL_URL, physicianSupervisionPrivileges_ */
 "use strict";
 
 var DEFAULT_MAX_FILE = 4 * 1024 * 1024;
 var DEFAULT_MAX_PAYLOAD = 30000000;
 var DEFAULT_MAX_TOTAL = 18 * 1024 * 1024;
+var DRAFT_MAX_FILE = 20 * 1024 * 1024;
+var DRAFT_MAX_TOTAL = 80 * 1024 * 1024;
+var DRAFT_CHUNK_MAX = 5 * 1024 * 1024;
+var DRAFT_HEADERS = ["Token", "Email", "Client Submission Id", "Created", "Expires", "Payload File Id", "Status"];
 var ZONE = "America/Los_Angeles";
 var ADMIN_EMAIL = "admin@summitsurgicalnv.com";
 var NPI_API = "https://npiregistry.cms.hhs.gov/api/?version=2.1&number=";
@@ -59,7 +63,19 @@ var MANUAL_CHECKS = [
 ];
 
 function doGet(e) {
-  var id = e && e.parameter ? String(e.parameter.clientSubmissionId || "").trim() : "";
+  var params = e && e.parameter ? e.parameter : {};
+  var resume = String(params.resume || "").trim();
+  if (resume) {
+    try {
+      var draftCfg = readConfig_();
+      if (draftCfg.error) return json_(draftCfg.error);
+      return json_(loadDraft_(draftCfg, resume));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The saved application could not be opened." });
+    }
+  }
+  var id = String(params.clientSubmissionId || "").trim();
   if (!id) return json_({ status: "ok", service: "Summit Surgical Center credentialing intake" });
   try {
     var cfg = readConfig_();
@@ -80,10 +96,22 @@ function doPost(e) {
     var contents = e && e.postData ? e.postData.contents : "";
     if (!contents) return json_({ status: "error", message: "The submission was empty." });
     var cfg = readConfig_();
+    if (cfg.error) return json_(cfg.error);
+    var preview = null;
+    try { preview = JSON.parse(contents); } catch (parseErr) { console.error(parseErr); preview = null; }
+    var action = preview && typeof preview.action === "string" ? preview.action : "";
+    if (action === "upload" || action === "upload-chunk" || action === "upload-finish" || action === "save-draft") {
+      if (contents.length > 32000000) return json_({ status: "error", message: "This file is too large to send. Please use a file under 20 MB." });
+      lock = LockService.getScriptLock();
+      try { lock.waitLock(25000); } catch (busy) {
+        console.error(busy);
+        return json_({ status: "error", message: "The credentialing server is busy. Wait a minute and try again." });
+      }
+      return json_(draftAction_(action, preview, cfg));
+    }
     if (contents.length > cfg.maxPayload) {
       return json_({ status: "error", message: "This submission is too large. Upload smaller files and try again." });
     }
-    if (cfg.error) return json_(cfg.error);
     var parsed = validateSubmission_(contents, cfg);
     if (parsed.error) return json_(parsed.error);
     lock = LockService.getScriptLock();
@@ -204,6 +232,7 @@ function validateSubmission_(contents, cfg) {
   if (typeof data.honeypot !== "string" || data.honeypot !== "") {
     return { error: { status: "error", message: "The application could not be submitted." } };
   }
+  cfg.clientSubmissionId = String(data.clientSubmissionId || "").trim();
   var type = applicationType_(data.applicationType);
   var role = SUMMIT_CONFIG.roles[data.role];
   var errors = [];
@@ -244,7 +273,7 @@ function validateSubmission_(contents, cfg) {
   if (!data.privacyAcceptedAt) errors.push("Accept the privacy notice.");
   if ((type.id === "initial" || type.id === "reappointment") && !data.bylawsRead) errors.push("Confirm that you have read the Medical Staff Bylaws.");
   if (documents.bag.count > 80) errors.push("Too many files were attached.");
-  if (documents.bag.bytes > cfg.maxTotal) errors.push("The files together are larger than the upload limit.");
+  if (documents.bag.bytes > cfg.maxTotal || (documents.bag.bytes + (documents.bag.stored || 0)) > DRAFT_MAX_TOTAL) errors.push("The files together are larger than the upload limit.");
   if (errors.length) return { error: { status: "error", message: "The application could not be accepted.", errors: errors.slice(0, 40) } };
 
   return { value: {
@@ -623,7 +652,7 @@ function cleanPng_(raw, label, errors, bag, cfg) {
   var file = cleanOneFile_({ name: label.replace(/\s+/g, "-") + ".png", data: data }, { image: true }, label, cfg, errors);
   if (!file) return null;
   if (file.mime !== "image/png") { errors.push(label + " must be a drawn signature image."); return null; }
-  if (bag) { bag.count++; bag.bytes += file.bytes.length; }
+  if (bag) noteFile_(bag, file);
   return file;
 }
 
@@ -634,15 +663,23 @@ function cleanFiles_(files, spec, label, cfg, errors, bag) {
   files.forEach(function (file) {
     var one = cleanOneFile_(file, spec, label, cfg, errors);
     if (!one) return;
-    bag.count++; bag.bytes += one.bytes.length;
+    noteFile_(bag, one);
     out.push(one);
   });
   return out;
 }
 
+function noteFile_(bag, one) {
+  bag.count++;
+  var size = one.bytes ? one.bytes.length : (one.size || 0);
+  if (one.fileId) bag.stored = (bag.stored || 0) + size;
+  else bag.bytes += size;
+}
+
 function cleanOneFile_(file, spec, label, cfg, errors) {
   if (!file || typeof file !== "object" && typeof file !== "string") { errors.push(label + " could not be read."); return null; }
   var source = typeof file === "string" ? { name: "file.png", data: file } : file;
+  if (source.fileId && !source.data) return cleanStoredFile_(source, spec, label, cfg, errors);
   var name = safeName_(source.name || "file");
   var data = String(source.data || "").replace(/\s/g, "");
   var marker = data.indexOf(",");
@@ -698,6 +735,7 @@ function persist_(value, cfg) {
   }
   try { setEmailNote_(cfg, value.reference, emailNote); } catch (err) { console.error(err); }
   try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
+  try { markDraftSubmitted_(cfg, value.clientSubmissionId); } catch (err) { console.error(err); }
   return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
 }
 
@@ -834,6 +872,14 @@ function pdfWrap_(text, width) {
 function saveFiles_(folder, id, files) {
   var links = [];
   (files || []).forEach(function (file) {
+    if (file.fileId) {
+      var existing = DriveApp.getFileById(file.fileId);
+      existing.setName(safeName_(id + " - " + file.name));
+      existing.moveTo(folder);
+      lockDown_(existing);
+      links.push(existing.getUrl());
+      return;
+    }
     var created = folder.createFile(Utilities.newBlob(file.bytes, file.mime, safeName_(id + " - " + file.name)));
     lockDown_(created);
     links.push(created.getUrl());
@@ -1575,6 +1621,7 @@ function installTriggers() {
   if (!have.refreshLeieMonthly) ScriptApp.newTrigger("refreshLeieMonthly").timeBased().onMonthDay(2).atHour(5).create();
   if (!have.rescreenActiveMonthly) ScriptApp.newTrigger("rescreenActiveMonthly").timeBased().onMonthDay(2).atHour(6).create();
   if (!have.sendExpirationReminders) ScriptApp.newTrigger("sendExpirationReminders").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
+  if (!have.purgeOldDrafts) ScriptApp.newTrigger("purgeOldDrafts").timeBased().everyDays(1).atHour(3).create();
 }
 
 function writeHeaders_(sheet, headers) {
@@ -1762,6 +1809,390 @@ function makeReference_(type) {
   return prefix + "-" + Utilities.formatDate(new Date(), ZONE, "yyyyMMdd") + "-" + Utilities.getUuid().replace(/-/g, "").slice(0, 8).toUpperCase();
 }
 function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.TEXT); }
+
+function draftAction_(action, data, cfg) {
+  if (!data || typeof data !== "object") return { status: "error", message: "The request could not be read." };
+  if (typeof data.honeypot !== "string" || data.honeypot !== "") return { status: "error", message: "The request could not be accepted." };
+  if (action === "upload") return handleUpload_(data, cfg);
+  if (action === "upload-chunk") return handleChunk_(data, cfg);
+  if (action === "upload-finish") return handleFinish_(data, cfg);
+  if (action === "save-draft") return saveDraft_(data, cfg);
+  return { status: "error", message: "The request could not be read." };
+}
+
+function handleUpload_(data, cfg) {
+  var clientId = safeClientId_(data.clientSubmissionId);
+  if (!clientId) return { status: "error", message: "This file could not be uploaded." };
+  var decoded = decodeUpload_(data.data, DRAFT_MAX_FILE);
+  if (decoded === "too-big") return { status: "error", message: "This file is too large to send. Please use a file under 20 MB." };
+  if (!decoded || decoded.length < 8 || decoded.length > DRAFT_MAX_FILE) return { status: "error", message: "This file could not be read." };
+  var name = safeName_(data.name || "file");
+  var sniffed = sniffMime_(decoded);
+  var expected = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" }[extOf_(name)];
+  if (!sniffed || sniffed !== expected) return { status: "error", message: "The file must be a PDF, JPEG, or PNG whose contents match the file name." };
+  var folder = draftFolder_(cfg, clientId, true);
+  var created = folder.createFile(Utilities.newBlob(decoded, sniffed, name));
+  lockDown_(created);
+  return { status: "stored", fileId: created.getId(), name: name, size: decoded.length, mime: sniffed };
+}
+
+function handleChunk_(data, cfg) {
+  var clientId = safeClientId_(data.clientSubmissionId);
+  var uploadId = safeClientId_(data.uploadId);
+  var index = Number(data.index);
+  var total = Number(data.total);
+  if (!clientId || !uploadId || index !== Math.floor(index) || total !== Math.floor(total) || index < 0 || total < 2 || total > 16 || index >= total) {
+    return { status: "error", message: "This file could not be uploaded." };
+  }
+  var decoded = decodeUpload_(data.data, DRAFT_CHUNK_MAX);
+  if (decoded === "too-big" || !decoded || !decoded.length || decoded.length > DRAFT_CHUNK_MAX) {
+    return { status: "error", message: "This file could not be uploaded. Try attaching it again." };
+  }
+  var folder = draftFolder_(cfg, clientId, true);
+  var name = "chunk-" + uploadId + "-" + pad3_(index);
+  removeNamed_(folder, name);
+  var created = folder.createFile(Utilities.newBlob(decoded, "application/octet-stream", name));
+  lockDown_(created);
+  return { status: "chunk", index: index };
+}
+
+function handleFinish_(data, cfg) {
+  var clientId = safeClientId_(data.clientSubmissionId);
+  var uploadId = safeClientId_(data.uploadId);
+  var total = Number(data.total);
+  if (!clientId || !uploadId || total !== Math.floor(total) || total < 2 || total > 16) {
+    return { status: "error", message: "This file could not be uploaded." };
+  }
+  var folder = draftFolder_(cfg, clientId, false);
+  if (!folder) return { status: "error", message: "This file could not be uploaded. Try attaching it again." };
+  var parts = [];
+  var totalLen = 0;
+  var i;
+  for (i = 0; i < total; i++) {
+    var chunk = findNamed_(folder, "chunk-" + uploadId + "-" + pad3_(i));
+    if (!chunk) return { status: "error", message: "This file could not be uploaded. Try attaching it again." };
+    var bytes = chunk.getBlob().getBytes();
+    parts.push(bytes);
+    totalLen += bytes.length;
+  }
+  for (i = 0; i < total; i++) removeNamed_(folder, "chunk-" + uploadId + "-" + pad3_(i));
+  if (totalLen > DRAFT_MAX_FILE) return { status: "error", message: "This file is too large to send. Please use a file under 20 MB." };
+  if (totalLen < 8) return { status: "error", message: "This file could not be read." };
+  var merged = concatBytes_(parts);
+  var name = safeName_(data.name || "file");
+  var sniffed = sniffMime_(merged);
+  var expected = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" }[extOf_(name)];
+  if (!sniffed || sniffed !== expected) return { status: "error", message: "The file must be a PDF, JPEG, or PNG whose contents match the file name." };
+  var created = folder.createFile(Utilities.newBlob(merged, sniffed, name));
+  lockDown_(created);
+  return { status: "stored", fileId: created.getId(), name: name, size: totalLen, mime: sniffed };
+}
+
+function cleanStoredFile_(source, spec, label, cfg, errors) {
+  var id = String(source.fileId || "");
+  if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) { errors.push(label + " could not be read."); return null; }
+  var folder = draftFolder_(cfg, cfg.clientSubmissionId, false);
+  if (!folder) { errors.push(label + " is not in your saved uploads."); return null; }
+  var file;
+  try { file = DriveApp.getFileById(id); } catch (err) { console.error(err); errors.push(label + " could not be read."); return null; }
+  if (!fileInFolder_(file, folder)) { errors.push(label + " is not in your saved uploads."); return null; }
+  var size = file.getSize();
+  if (size > DRAFT_MAX_FILE) { errors.push(label + " is larger than 20 MB."); return null; }
+  if (size < 8) { errors.push(label + " could not be read."); return null; }
+  var mime = file.getMimeType();
+  if (mime !== "application/pdf" && mime !== "image/jpeg" && mime !== "image/png") { errors.push(label + " must be a PDF, JPEG, or PNG."); return null; }
+  if (spec && spec.image && mime === "application/pdf") { errors.push(label + " must be a JPEG or PNG."); return null; }
+  return { name: safeName_(source.name || file.getName()), mime: mime, bytes: null, fileId: id, size: size };
+}
+
+function saveDraft_(data, cfg) {
+  var clientId = safeClientId_(data.clientSubmissionId);
+  var email = clip_(data.email, 120).toLowerCase();
+  if (!clientId) return { status: "error", message: "The draft could not be saved." };
+  if (!emailOk_(email)) return { status: "error", message: "Enter your email address before saving to finish later." };
+  if (!draftRateOk_(email)) return { status: "error", message: "Too many save requests were received for this email address in the past hour. Wait and try again." };
+  var state = data.state && typeof data.state === "object" && !Array.isArray(data.state) ? data.state : null;
+  if (!state) return { status: "error", message: "The draft could not be saved." };
+  state.clientId = clientId;
+  stripFileBytes_(state);
+  var text = JSON.stringify(state);
+  if (text.length > 1500000) return { status: "error", message: "The draft is too large to save. Remove a signature drawing and try again." };
+  var folder = draftFolder_(cfg, clientId, true);
+  var payload = findNamed_(folder, "draft.json");
+  if (payload) payload.setContent(text);
+  else {
+    payload = folder.createFile(Utilities.newBlob(text, "application/json", "draft.json"));
+    lockDown_(payload);
+  }
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var sheet = ensureSheet_(ss, "Drafts", DRAFT_HEADERS);
+  var prior = findDraftByClient_(sheet, clientId);
+  var now = new Date();
+  var created = Utilities.formatDate(now, ZONE, "yyyy-MM-dd");
+  var expiresOn = new Date(now.getTime());
+  expiresOn.setDate(expiresOn.getDate() + 30);
+  var expires = Utilities.formatDate(expiresOn, ZONE, "yyyy-MM-dd");
+  var token = prior && prior.status !== "Submitted" && prior.token && /^[A-Za-z0-9]{32,128}$/.test(prior.token) ? prior.token : newToken_();
+  var record = { Token: token, Email: email, "Client Submission Id": clientId, Created: prior && prior.status !== "Submitted" ? (prior.created || created) : created, Expires: expires, "Payload File Id": payload.getId(), Status: "Open" };
+  if (prior && prior.status !== "Submitted") setDraftCells_(sheet, prior.row, record);
+  else writeRows_(sheet, DRAFT_HEADERS, [record]);
+  try { sendResume_(cfg, email, token, expiresOn); }
+  catch (err) {
+    console.error(err);
+    return { status: "error", message: "The draft was saved, but the email could not be sent. Try Save and finish later again." };
+  }
+  return { status: "saved", expires: Utilities.formatDate(expiresOn, ZONE, "MMMM d, yyyy") };
+}
+
+function loadDraft_(cfg, token) {
+  if (!/^[A-Za-z0-9]{32,128}$/.test(token)) return { status: "error", message: "This link is not valid." };
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var sheet = ss.getSheetByName("Drafts");
+  var row = sheet ? findDraftByToken_(sheet, token) : null;
+  if (!row) return { status: "error", message: "This link is not valid." };
+  if (row.status === "Submitted") return { status: "error", message: "This application was already submitted." };
+  if (!row.expires || row.expires < cfg.today) return { status: "error", message: "This link has expired." };
+  var file;
+  try { file = DriveApp.getFileById(row.payloadId); } catch (err) { console.error(err); return { status: "error", message: "This link is not valid." }; }
+  var state;
+  try { state = JSON.parse(file.getBlob().getDataAsString()); } catch (err) { console.error(err); return { status: "error", message: "The saved application could not be opened." }; }
+  if (!state || typeof state !== "object") return { status: "error", message: "The saved application could not be opened." };
+  stripFileBytes_(state);
+  return { status: "draft", expires: row.expires, state: state };
+}
+
+function sendResume_(cfg, email, token, expiresOn) {
+  var dry = false;
+  try { dry = String(PropertiesService.getScriptProperties().getProperty("DRY_RUN") || "").trim() === "true"; } catch (err) { console.error(err); }
+  var link = resumeUrl_(token);
+  var when = Utilities.formatDate(expiresOn, ZONE, "MMMM d, yyyy");
+  var body = [
+    "Summit Surgical Center",
+    "",
+    "You can finish your credentialing application with this private link:",
+    "",
+    link,
+    "",
+    "This link expires on " + when + ". It contains only a private code.",
+    "",
+    "Summit Surgical Center"
+  ].join("\n");
+  if (dry) {
+    console.log("DRY_RUN resume email skipped");
+    return;
+  }
+  MailApp.sendEmail({
+    to: email,
+    subject: "Finish your Summit Surgical Center credentialing application",
+    body: body,
+    name: "Summit Surgical Center Credentialing",
+    replyTo: cfg.notify || ADMIN_EMAIL
+  });
+}
+
+function resumeUrl_(token) {
+  var base = String(PORTAL_URL || "").replace(/\/+$/, "");
+  return base + "/?resume=" + token;
+}
+
+function newToken_() {
+  return Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+}
+
+function markDraftSubmitted_(cfg, clientId) {
+  var safe = safeClientId_(clientId);
+  if (!safe || !cfg.sheetId) return;
+  var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Drafts");
+  if (!sheet || sheet.getLastRow() < 2) return;
+  var col = sheetHeaderMap_(sheet);
+  if (col["Client Submission Id"] === undefined || col.Status === undefined) return;
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][col["Client Submission Id"]]) !== safe) continue;
+    if (String(values[i][col.Status]) === "Submitted") continue;
+    sheet.getRange(i + 2, col.Status + 1).setValue("Submitted");
+  }
+}
+
+function purgeOldDrafts() {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(25000); } catch (err) { console.error(err); return; }
+  try { purgeOldDrafts_(); }
+  finally { try { lock.releaseLock(); } catch (err) { console.error(err); } }
+}
+
+function purgeOldDrafts_() {
+  var cfg = readConfig_();
+  if (cfg.error || !cfg.folderId) { console.error(cfg.error ? cfg.error.message : "Missing folder"); return; }
+  var cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 30);
+  var parent = DriveApp.getFolderById(cfg.folderId);
+  var folders = parent.getFolders();
+  while (folders.hasNext()) {
+    var folder = folders.next();
+    if (folder.getName().indexOf("Draft ") !== 0) continue;
+    if (folder.getDateCreated() >= cutoff) continue;
+    try { folder.setTrashed(true); } catch (err) { console.error(err); }
+  }
+  if (!cfg.sheetId) return;
+  var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Drafts");
+  if (!sheet || sheet.getLastRow() < 2) return;
+  var col = sheetHeaderMap_(sheet);
+  if (col.Expires === undefined || col.Status === undefined) return;
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  for (var i = 0; i < values.length; i++) {
+    var status = String(values[i][col.Status] || "");
+    var expires = cellDate_(values[i][col.Expires]);
+    if (status === "Submitted" || status === "Expired") continue;
+    if (expires && expires < cfg.today) sheet.getRange(i + 2, col.Status + 1).setValue("Expired");
+  }
+}
+
+function draftFolder_(cfg, clientId, create) {
+  var safe = safeClientId_(clientId);
+  if (!safe || !cfg || !cfg.folderId) return null;
+  var parent = DriveApp.getFolderById(cfg.folderId);
+  var name = "Draft " + safe;
+  var found = parent.getFoldersByName(name);
+  if (found.hasNext()) return found.next();
+  if (!create) return null;
+  var folder = parent.createFolder(name);
+  lockDown_(folder);
+  return folder;
+}
+
+function safeClientId_(value) {
+  var id = String(value || "").trim();
+  if (!/^[A-Za-z0-9-]{8,80}$/.test(id)) return "";
+  return id;
+}
+
+function decodeUpload_(data, maxBytes) {
+  var text = String(data || "").replace(/\s/g, "");
+  var marker = text.indexOf(",");
+  if (text.slice(0, 5) === "data:" && marker !== -1) text = text.slice(marker + 1);
+  if (!/^[A-Za-z0-9+/]+=*$/.test(text) || text.length < 8) return null;
+  if (text.length > Math.ceil(maxBytes * 4 / 3) + 8) return "too-big";
+  try { return Utilities.base64Decode(text); } catch (err) { console.error(err); return null; }
+}
+
+function concatBytes_(parts) {
+  var len = 0;
+  var i;
+  for (i = 0; i < parts.length; i++) len += parts[i].length;
+  var out = new Array(len);
+  var p = 0;
+  for (i = 0; i < parts.length; i++) {
+    var part = parts[i];
+    for (var j = 0; j < part.length; j++) out[p++] = part[j];
+  }
+  return out;
+}
+
+function pad3_(n) {
+  var s = String(n);
+  while (s.length < 3) s = "0" + s;
+  return s;
+}
+
+function findNamed_(folder, name) {
+  var it = folder.getFilesByName(name);
+  return it.hasNext() ? it.next() : null;
+}
+
+function removeNamed_(folder, name) {
+  var it = folder.getFilesByName(name);
+  while (it.hasNext()) it.next().setTrashed(true);
+}
+
+function fileInFolder_(file, folder) {
+  var parents = file.getParents();
+  var id = folder.getId();
+  while (parents.hasNext()) if (parents.next().getId() === id) return true;
+  return false;
+}
+
+function stripFileBytes_(state) {
+  if (!state || typeof state !== "object") return;
+  delete state.honeypot;
+  delete state.result;
+  if (!state.files || typeof state.files !== "object") return;
+  Object.keys(state.files).forEach(function (id) {
+    var list = state.files[id];
+    if (!Array.isArray(list)) { delete state.files[id]; return; }
+    state.files[id] = list.filter(function (item) { return item && item.fileId; }).map(function (item) {
+      return { name: clip_(item.name, 180), mime: clip_(item.mime, 80), size: Number(item.size) || 0, fileId: clip_(item.fileId, 80), status: "stored" };
+    });
+  });
+}
+
+function sheetHeaderMap_(sheet) {
+  var width = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, width).getValues()[0];
+  var col = {};
+  headers.forEach(function (header, index) { if (header) col[String(header)] = index; });
+  return col;
+}
+
+function findDraftByClient_(sheet, clientId) {
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  var col = sheetHeaderMap_(sheet);
+  if (col["Client Submission Id"] === undefined) return null;
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  var found = null;
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][col["Client Submission Id"]]) !== clientId) continue;
+    found = draftRecord_(values[i], col, i + 2);
+  }
+  return found;
+}
+
+function findDraftByToken_(sheet, token) {
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  var col = sheetHeaderMap_(sheet);
+  if (col.Token === undefined) return null;
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+  for (var i = values.length - 1; i >= 0; i--) {
+    if (String(values[i][col.Token]) === token) return draftRecord_(values[i], col, i + 2);
+  }
+  return null;
+}
+
+function draftRecord_(row, col, rowNumber) {
+  return {
+    row: rowNumber,
+    token: col.Token === undefined ? "" : String(row[col.Token] || ""),
+    status: col.Status === undefined ? "" : String(row[col.Status] || ""),
+    expires: col.Expires === undefined ? "" : cellDate_(row[col.Expires]),
+    created: col.Created === undefined ? "" : cellDate_(row[col.Created]),
+    payloadId: col["Payload File Id"] === undefined ? "" : String(row[col["Payload File Id"]] || "")
+  };
+}
+
+function cellDate_(value) {
+  if (Object.prototype.toString.call(value) === "[object Date]" && !isNaN(value.getTime())) return Utilities.formatDate(value, ZONE, "yyyy-MM-dd");
+  var text = String(value || "");
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : text;
+}
+
+function draftRateOk_(email) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = "draft_" + sha_(email).slice(0, 32);
+    var count = Number(cache.get(key) || "0");
+    if (count >= 8) return false;
+    cache.put(key, String(count + 1), 3600);
+    return true;
+  } catch (err) { console.error(err); return true; }
+}
+
+function setDraftCells_(sheet, row, record) {
+  var col = sheetHeaderMap_(sheet);
+  Object.keys(record).forEach(function (key) {
+    if (col[key] === undefined) return;
+    sheet.getRange(row, col[key] + 1).setValue(record[key]);
+  });
+}
 function fail_(message) { var err = new Error(message); err.clientSafe = true; throw err; }
 function safeCell_(value) {
   if (value === null || value === undefined) return "";

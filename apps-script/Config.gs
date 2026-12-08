@@ -66,8 +66,8 @@ var SUMMIT_CONFIG = {
     bls: { label: "BLS certification", expires: true },
     acls: { label: "ACLS certification", expires: true },
     pals: { label: "PALS certification", expires: true },
-    fluoro_train: { label: "Fluoroscopy Permit / Radiation Safety Training", hint: "Required when you request fluoroscopy use and supervision, or another fluoroscopy privilege." },
-    sedation_training: { label: "Moderate sedation training or attestation" },
+    fluoro_train: { label: "Fluoroscopy Permit / Radiation Safety Training", hint: "Optional. You may attach a fluoroscopy permit or radiation safety training record." },
+    sedation_training: { label: "Moderate sedation training or attestation", hint: "Optional. You may attach moderate sedation training or an attestation." },
     cme: { label: "CME or CEU record", hint: "Documentation for the current license cycle." },
     ref_letters: { label: "Reference letters", hint: "Optional. A letter may be attached to each reference instead of this combined file." },
     ahp_application: { label: "Allied health professional application" },
@@ -185,6 +185,10 @@ SUMMIT_CONFIG.physicianSupervision = {
   fluoro: physicianSupervisionPrivileges_()[2],
   mac: "Supervision of monitored anesthesia care (MAC)"
 };
+SUMMIT_CONFIG.roles.first_assist.privileges = SUMMIT_CONFIG.firstAssistGroups.reduce(function (list, group) {
+  group.tasks.forEach(function (task) { if (list.indexOf(task) === -1) list.push(task); });
+  return list;
+}, []);
 
 function painPrivileges_() {
   return [
@@ -353,9 +357,9 @@ function requirementsFor(roleId, applicationType, flags) {
     role.requiredDocs.forEach(function (id) { add(id, "required"); });
     role.ifHeldDocs.forEach(function (id) { add(id, "ifHeld"); });
     role.optionalDocs.forEach(function (id) { add(id, "optional"); });
-    if (flags.fluoro || flags.fluoroPermit) add("fluoro_train", "required");
+    if (flags.fluoro || flags.fluoroPermit) add("fluoro_train", "optional");
     if (flags.sedation) {
-      add("sedation_training", "required");
+      add("sedation_training", "optional");
       if (role.acls !== "required") add("acls", "required");
     }
     immunizations = SUMMIT_CONFIG.immunizations.map(function (item) { return item.id; });
@@ -392,9 +396,9 @@ function requirementsFor(roleId, applicationType, flags) {
     else if (role.acls === "ifHeld" || role.ifHeldDocs.indexOf("acls") !== -1) add("acls", "ifHeld");
     if (role.caseLog) add("case_log", "required");
     if (role.cmeFile) add("cme", "required");
-    if (flags.fluoro || flags.fluoroPermit) add("fluoro_train", "required");
+    if (flags.fluoro || flags.fluoroPermit) add("fluoro_train", "optional");
     if (flags.sedation) {
-      add("sedation_training", "required");
+      add("sedation_training", "optional");
       if (role.acls !== "required") add("acls", "required");
     }
     immunizations = ["flu", "tb"];
@@ -421,10 +425,10 @@ function requirementsFor(roleId, applicationType, flags) {
       add("case_log", "required");
       add("training_cert", "required");
     }
-    if (flags.addedFluoro || flags.addedFluoroPermit) add("fluoro_train", "required");
+    if (flags.addedFluoro || flags.addedFluoroPermit) add("fluoro_train", "optional");
     if (flags.addedFluoro) signatures.push("fluoro");
     if (flags.addedSedation) {
-      add("sedation_training", "required");
+      add("sedation_training", "optional");
       if (role.acls !== "required") add("acls", "required");
     }
     reason = "required";

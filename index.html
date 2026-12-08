@@ -40,7 +40,7 @@
   .btn.primary{background:var(--action);color:#fff;border-color:var(--action)}
   .btn.primary:hover{background:var(--action-hover)}
   .btn:disabled{opacity:.6;cursor:default}
-  .row{display:flex;justify-content:space-between;gap:12px;margin-top:22px}
+  .row{display:flex;justify-content:space-between;gap:12px;margin-top:22px;flex-wrap:wrap}
   .error{background:var(--bad);border:1px solid #e7b4b4;padding:12px 14px;border-radius:12px;margin-bottom:14px}
   .ok{background:var(--ok);padding:10px 12px;border-radius:12px}
   canvas.sig{border:1px solid var(--rule);border-radius:12px;touch-action:none;background:#fff;width:100%;height:140px}
@@ -57,6 +57,10 @@
   .drop-title{font-weight:650}
   .drop-hint{color:var(--muted);font-size:.9rem;font-weight:450}
   .file-name{display:inline-block;margin-top:4px;padding:4px 8px;border-radius:999px;background:var(--peach-light);color:var(--ink)}
+  .file-row{margin:8px 0}
+  .file-row progress{display:block;width:100%;height:10px;margin-top:6px;accent-color:var(--action)}
+  .file-error{color:#8a3b2c;font-size:.92rem;margin:6px 0}
+  .notice{margin:0 0 12px}
   .confirm{text-align:center;padding:40px 28px}
   .confirm .ref-label{margin:18px 0 0;color:var(--muted);letter-spacing:.08em;font-size:.78rem;text-transform:uppercase}
   .confirm .ref{margin:6px 0 16px;font-size:1.8rem;font-weight:700;letter-spacing:.04em}
@@ -84,14 +88,18 @@
 "use strict";
 /* APPS_SCRIPT_URL is set in config.js. */
 const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const PROGRESS_KEY = "summit-credentialing-progress";
+const IMAGE_EDGE = 2000;
+const JPEG_QUALITY = 0.8;
 const FACILITY = "admin@summitsurgicalnv.com";
 const S = { step:0, applicationType:"", role:"", personal:{}, schools:{}, privileges:[], actions:{}, otherProcedures:"",
   firstAssist:{appointmentType:"", supervisingPhysician:"", tasks:[], surgeons:[{name:"", procedures:""}]},
   resignation:{effectiveDate:"", scope:"all", privileges:[], reason:"", acknowledged:false},
   currentProviderName:"", currentProviderEmail:"", changesSince:"", reason:"", specimenChanged:false, bylawsRead:false,
   privacyAcceptedAt:"", docFiles:{}, docMeta:{}, imm:{}, references:[], questions:{}, signatures:{},
-  caqh:{number:"", attestDate:""}, drafts:{}, honeypot:"", errors:[], result:null, reminderReference:"", clientId:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())) };
+  caqh:{number:"", attestDate:""}, drafts:{}, honeypot:"", errors:[], result:null, reminderReference:"", clientId:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+  restoredBanner:false, laterNote:"", submitting:false, savingLater:false, hydrated:false, restoring:false };
 function esc(v){return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function role(){return SUMMIT_CONFIG.roles[S.role] || null;}
 function flags(){
@@ -137,7 +145,12 @@ function field(id, label, opts){
   return `<div class="${opts.full?"full":""}"><label for="${id}">${esc(label)}${opts.required?' <span aria-hidden="true">*</span><span class="visually-hidden"> required</span>':""}</label>${opts.hint?`<p class="hint" id="${id}-hint">${esc(opts.hint)}</p>`:""}${control}</div>`;
 }
 function errors(){return S.errors.length ? `<div class="error" id="error-summary" role="alert" tabindex="-1"><strong>Please fix the following.</strong><ul>${S.errors.map(e=>`<li>${esc(e.message||e)}</li>`).join("")}</ul></div>` : "";}
-function buttons(label){return `<div class="row">${S.step?`<button class="btn" type="button" data-action="back" ${S.submitting?"disabled":""}>Back</button>`:`<span></span>`}<button class="btn primary" type="submit" ${S.submitting?"disabled":""}>${S.submitting?"Sending":(label||"Continue")}</button></div>`;}
+function buttons(label){
+  const back = S.step ? `<button class="btn" type="button" data-action="back" ${S.submitting?"disabled":""}>Back</button>` : "";
+  const later = `<button class="btn" type="button" data-action="save-later" ${S.submitting?"disabled":""}>${S.savingLater?"Saving":"Save and finish later"}</button>`;
+  const go = S.submitting && !S.savingLater ? "Sending" : (label || "Continue");
+  return `<div class="row">${back}${later}<button class="btn primary" type="submit" ${S.submitting?"disabled":""}>${go}</button></div>`;
+}
 function shell(title, lede, body, submit){return `<form class="card" data-step="${steps()[S.step].id}" novalidate><h2 id="step-title" tabindex="-1">${esc(title)}</h2><p class="muted">${lede}</p>${errors()}${body}${buttons(submit)}</form>`;}
 function padHtml(id){return `<canvas class="sig" id="pad-${id}" width="640" height="160" aria-label="Draw your signature"></canvas><p><button class="btn" type="button" data-action="clear-pad" data-id="${id}">Clear drawing</button></p>`;}
 function signed(sig){return sig && sig.signedAt ? `<p class="ok">Signed by <strong>${esc(sig.signedBy)}</strong> <time datetime="${esc(sig.signedAt)}">${esc(sig.signedAt)}</time></p><p><button class="btn" type="button" data-action="clear-sig" data-id="${sig.id||""}">Sign again</button></p>` : "";}
@@ -156,7 +169,7 @@ function bylawsLink(){const real=/^https?:\/\//.test(BYLAWS_URL); return `<p><a 
 function renderStart(){
   const types = SUMMIT_CONFIG.applicationTypes.map(t => `<label class="choice"><input type="radio" name="applicationType" value="${t.id}" ${S.applicationType===t.id?"checked":""}> ${esc(t.label)}</label>`).join("");
   const reminder = S.reminderReference ? `<p>This link is for reference number ${esc(S.reminderReference)}. Document update is selected.</p>` : "";
-  return shell("Apply for credentialing", "Choose the application type first. The questions and documents that follow depend on it. Nothing is stored until you submit.",
+  return shell("Apply for credentialing", "Choose the application type first. The questions and documents that follow depend on it. What you type is kept in this browser. Save and finish later emails you a private link.",
     `${reminder}<fieldset><legend>Application type</legend>${types}</fieldset><h3>Privacy notice</h3><p>Summit Surgical Center collects this application for credentialing. Date of birth is used to match National Practitioner Data Bank queries. A Social Security number is not collected. Submissions are sent over HTTPS to a private Apps Script, stored in a Drive folder that is not shared beyond its owner, and recorded in a private spreadsheet. This page has no advertising or analytics trackers. Peer-review materials created after you apply are privileged under NRS 49.117 through 49.123, which include a review committee of an ambulatory surgical center.</p><label class="choice"><input id="privacy-ack" type="checkbox" ${S.privacyAcceptedAt?"checked":""}> I have read the privacy notice.</label>`, "Begin");
 }
 function renderRole(){
@@ -282,7 +295,7 @@ function renderDocuments(){
     refs = `<h3>Peer or professional references with current contact information (letters optional)</h3>${guidance}` + S.references.map((ref,i)=>`<fieldset><legend>Reference ${i+1}</legend><div class="grid">${field("ref-"+i+"-name","Full name",{required:true, bind:"references."+i+".name"})}${field("ref-"+i+"-credentials","Title or credentials",{required:true, bind:"references."+i+".credentials"})}${r.referenceSpecialty?field("ref-"+i+"-specialty","Specialty",{required:true, bind:"references."+i+".specialty"}):""}${field("ref-"+i+"-organization","Organization",{required:true, bind:"references."+i+".organization"})}${field("ref-"+i+"-relationship","Relationship to applicant",{required:true, bind:"references."+i+".relationship"})}${field("ref-"+i+"-years","Years known or dates worked together",{required:true, bind:"references."+i+".yearsKnown"})}${field("ref-"+i+"-phone","Phone",{required:true, bind:"references."+i+".phone"})}${field("ref-"+i+"-email","Email",{required:true, type:"email", bind:"references."+i+".email"})}${field("ref-"+i+"-best","Best time to contact",{bind:"references."+i+".bestTime"})}</div><p>Reference letter (optional)</p>${uploadBlock("ref-letter-"+i, true)}<p class="hint">${fileNames("ref-letter-"+i)}</p></fieldset>`).join("");
   }
   const cert = S.applicationType==="document_update" ? signBlock("document_update","Document update certification", ESIGN+"<p>I certify that these files are true copies and that the expiration dates are the current ones.</p>") : "";
-  return shell(S.applicationType==="document_update"?"Update documents":"Documents and references", "PDF, JPEG, or PNG. 4 MB each.", docs+refs+cert);
+  return shell(S.applicationType==="document_update"?"Update documents":"Documents and references", "PDF, JPEG, or PNG. Photos are reduced before they are sent. Each file can be up to 20 MB.", docs+refs+cert);
 }
 function renderDoc(doc){
   const meta = SUMMIT_CONFIG.docs[doc.id];
@@ -298,8 +311,20 @@ function docFields(id, meta, update){
   const schedules = meta.schedules ? `<label class="choice"><input type="checkbox" data-schedules="${id}" ${(S.docMeta[id]&&S.docMeta[id].schedulesConfirmed)?"checked":""}> This DEA registration includes schedules 2, 2N, 3, 3N, 4, and 5.</label>` : "";
   return `<div class="grid">${number}${exp}</div>${schedules}${uploadBlock(id)}<p class="hint">${fileNames(id)}</p>`;
 }
-function uploadBlock(id, single){const image = SUMMIT_CONFIG.docs[id] && SUMMIT_CONFIG.docs[id].image; return `<label class="drop" for="file-${id}"><span class="drop-title">Upload ${image?"JPEG or PNG":"PDF, JPEG, or PNG"}</span><span class="drop-hint">Choose a file or drop it here</span><input class="visually-hidden" id="file-${id}" data-file="${id}" type="file" ${image||single?"":"multiple"} accept="${image?".jpg,.jpeg,.png":".pdf,.jpg,.jpeg,.png"}"></label>`;}
-function fileNames(id){const files=S.docFiles[id]||[]; return files.length? `<span class="file-name">${files.map(f=>esc(f.name)).join(", ")}</span>` : `<span class="file-empty">No file attached yet</span>`;}
+function uploadBlock(id, single){const image = SUMMIT_CONFIG.docs[id] && SUMMIT_CONFIG.docs[id].image; return `<label class="drop" for="file-${id}"><span class="drop-title">Upload ${image?"JPEG or PNG":"PDF, JPEG, or PNG"}</span><span class="drop-hint">Choose a file or drop it here. Photos are reduced automatically.</span><input class="visually-hidden" id="file-${id}" data-file="${id}" type="file" ${image||single?"":"multiple"} accept="${image?".jpg,.jpeg,.png,.heic,.heif,image/heic,image/heif":".pdf,.jpg,.jpeg,.png,.heic,.heif,image/heic,image/heif"}"></label>`;}
+function fileNames(id){
+  const files = S.docFiles[id] || [];
+  if (!files.length) return `<span class="file-empty">No file attached yet</span>`;
+  return files.map((f, i) => {
+    const key = id + "-" + i;
+    if (f.status === "error") return `<p class="file-error" data-progress="${esc(key)}">${esc(f.name)}: ${esc(f.error || "This file could not be uploaded.")}</p>`;
+    if (f.status === "uploading") {
+      const label = f.progress ? Math.round(f.progress) + "%" : "Preparing";
+      return `<p class="file-row" data-progress="${esc(key)}"><span class="file-name">${esc(f.name)}</span> ${esc(label)}<progress max="100" value="${Math.round(f.progress || 0)}"></progress></p>`;
+    }
+    return `<p class="file-row" data-progress="${esc(key)}"><span class="file-name">${esc(f.name)}</span> Uploaded</p>`;
+  }).join("");
+}
 function renderQuestions(){
   const body = SUMMIT_CONFIG.healthQuestions.map(q => {
     const state = S.questions[q.id] || {};
@@ -333,12 +358,19 @@ function renderReview(){
 }
 function renderDone(){const ref=S.result.referenceNumber; return `<div class="card confirm"><h2 id="step-title">Application received</h2><p class="ref-label">Reference number</p><p class="ref" id="reference-number">${esc(ref)}</p><p>Type: ${esc((SUMMIT_CONFIG.applicationTypes.find(t=>t.id===S.result.applicationType)||{}).label||S.result.applicationType||"")}. ${S.result.emailSent?"The credentialing office was notified.":"Save this number and contact the administrator if you do not hear back."}</p><p>NPI, OIG, and SAM checks run after the file is saved. NPDB is not contacted; the office copies a query worksheet from the tracker.</p></div>`;}
 
+function progressBanner(){
+  let html = "";
+  if (S.restoredBanner && !S.result) html += `<div class="ok notice" id="restored-banner" role="status"><p>Restored your saved progress.</p><p><button class="btn" type="button" data-action="start-over">Start over</button></p></div>`;
+  if (S.laterNote && !S.result) html += `<div class="ok notice" id="save-later-note" role="status"><p>${esc(S.laterNote)}</p></div>`;
+  return html;
+}
 function render(){
   const list = steps();
   if (S.step >= list.length) S.step = list.length - 1;
   const id = list[S.step].id;
   const map = {start:renderStart, role:renderRole, profile:renderProfile, privileges:renderPrivileges, job:renderJob, fluoro:renderFluoro, immunizations:renderImmunizations, documents:renderDocuments, questionnaire:renderQuestions, agreements:renderAgreements, specimen:renderSpecimen, caqh:renderCaqh, resign:renderResign, review:renderReview};
-  document.getElementById("main").innerHTML = S.result ? renderDone() : (map[id]||renderStart)();
+  document.getElementById("main").innerHTML = progressBanner() + (S.result ? renderDone() : (map[id]||renderStart)());
+  if (S.hydrated && !S.restoring) saveLocal();
   const nav = document.getElementById("progress");
   nav.hidden = !S.step || !!S.result;
   document.getElementById("pills").innerHTML = list.map((step,i)=>`<li class="${i===S.step?"now":""}" ${i===S.step?'aria-current="step"':""}>${esc(step.label)}</li>`).join("");
@@ -382,13 +414,13 @@ function tbErrors(errs){
   const earliest = shift(todayISO(), -12, 0);
   if (S.applicationType==="initial" && baseline==="test") {
     if (state.testType!=="igra" && state.testType!=="tst") errs.push({message:"Choose IGRA (QuantiFERON/T-SPOT) or TST."});
-    if (!(S.docFiles["imm-tb"]||[]).length || !state.date || state.date < earliest || state.date > todayISO()) errs.push({message:"Upload an IGRA or TST dated within the past 12 months."});
+    if (!readyFiles("imm-tb").length || !state.date || state.date < earliest || state.date > todayISO()) errs.push({message:"Upload an IGRA or TST dated within the past 12 months."});
     if (state.result!=="Negative" && state.result!=="Positive") errs.push({message:"Enter the TB test result."});
     if (state.testType==="tst" && !/^\d{1,2}$/.test(String(state.induration||""))) errs.push({message:"Enter the TST induration in millimeters."});
   }
   if (S.applicationType==="initial" && baseline==="prior") {
     if (!state.positiveDate || state.positiveDate > todayISO()) errs.push({message:"Enter the date of the positive TB test."});
-    if (!state.cxrDate || state.cxrDate > todayISO() || !(S.docFiles["imm-tb"]||[]).length || !state.cxrClear) errs.push({message:"Upload a chest X-ray report, enter its date, and confirm it shows no active TB."});
+    if (!state.cxrDate || state.cxrDate > todayISO() || !readyFiles("imm-tb").length || !state.cxrClear) errs.push({message:"Upload a chest X-ray report, enter its date, and confirm it shows no active TB."});
     if (state.treatment!=="none" && state.treatment!=="completed" && state.treatment!=="other") errs.push({message:"Choose the TB treatment history."});
     if (state.treatment==="other" && !String(state.treatmentText||"").trim()) errs.push({message:"Describe the other TB treatment."});
     if (tbAnswered(form.risks, risks)) errs.push({message:"Answer every TB risk assessment question."});
@@ -396,25 +428,111 @@ function tbErrors(errs){
   if (showQuestions) {
     if (tbAnswered(form.questions, symptoms)) errs.push({message:"Answer yes or no for every TB screening question."});
     if (!state.education) errs.push({message:"Confirm that you received annual TB education."});
-    if (anyYes && !(S.docFiles["tb-review"]||[]).length) errs.push({message:form.yesNotice});
+    if (anyYes && !readyFiles("tb-review").length) errs.push({message:form.yesNotice});
     if (!state.formDate || state.formDate > todayISO() || !S.signatures.tb) errs.push({message:"Sign and date the TB screening questionnaire."});
   }
 }
+function npiOk(npi){
+  const digits = String(npi || "").replace(/\D/g, "");
+  if (!/^\d{10}$/.test(digits)) return false;
+  const all = ("80840" + digits).split("");
+  let sum = 0;
+  let alt = false;
+  for (let i = all.length - 1; i >= 0; i--) {
+    let n = Number(all[i]);
+    if (alt) { n *= 2; if (n > 9) n -= 9; }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+function deaOk(value){
+  const match = /^[A-Z]{2}(\d)(\d)(\d)(\d)(\d)(\d)(\d)$/.exec(String(value || "").toUpperCase().replace(/[\s-]/g, ""));
+  if (!match) return false;
+  const total = Number(match[1]) + Number(match[3]) + Number(match[5]) + 2 * (Number(match[2]) + Number(match[4]) + Number(match[6]));
+  return String(total).slice(-1) === match[7];
+}
+function readyFiles(id){ return (S.docFiles[id]||[]).filter(f => f.status==="stored" && f.fileId); }
+function fileBusy(){ return Object.keys(S.docFiles).some(id => (S.docFiles[id]||[]).some(f => f.status==="uploading")); }
 function validate(id){
   const r = req();
   const errs = [];
+  if (fileBusy()) errs.push({message:"Please wait until each file finishes uploading."});
   if (id==="start") { if(!S.applicationType) errs.push({message:"Choose an application type."}); if(!S.privacyAcceptedAt) errs.push({message:"Read and accept the privacy notice."}); }
   if (id==="role") { if(!S.role) errs.push({message:"Select your role."}); if(r && r.error) errs.push({message:r.error}); }
-  if (id==="profile") { ["firstName","lastName","credentials","email","phone","dob"].forEach(k=>{ if(!S.personal[k]) errs.push({message:"Complete "+k+"."}); }); if(S.applicationType==="reappointment" && !S.changesSince) errs.push({message:"Describe changes since the last appointment."}); }
-  if (id==="privileges") { if(r.privilegeMode==="request" && role().privilegeForm!=="first_assist" && !S.privileges.length) errs.push({message:"Request at least one privilege."}); if(r.privilegeMode==="add-remove" && !Object.keys(S.actions).some(k=>S.actions[k]==="add"||S.actions[k]==="remove")) errs.push({message:"Mark at least one privilege to add or remove."}); if(!S.signatures.privilege) errs.push({message:"Sign the privilege certification."}); }
+  if (id==="profile") {
+    ["firstName","lastName","credentials","email","phone","dob"].forEach(k=>{ if(!S.personal[k]) errs.push({message:"Complete "+k+"."}); });
+    if (S.applicationType==="initial" || S.applicationType==="reappointment") {
+      if (!S.personal.address) errs.push({message:"Enter a mailing address."});
+      if (!S.personal.city) errs.push({message:"Enter a city."});
+      if (!S.personal.state) errs.push({message:"Choose a state."});
+      if (!/^\d{5}(-\d{4})?$/.test(S.personal.zip||"")) errs.push({message:"Enter a ZIP code."});
+    }
+    if (role() && role().npiRequired && (S.applicationType==="initial" || S.applicationType==="reappointment" || S.applicationType==="change") && !npiOk(S.personal.npi)) errs.push({message:"Enter a valid 10-digit NPI."});
+    if (S.applicationType==="initial" && !String(S.personal.gaps||"").trim()) errs.push({message:"Describe any gap longer than 6 months, or enter None."});
+    if (S.applicationType==="reappointment" && !String(S.changesSince||"").trim()) errs.push({message:"Describe changes since the last appointment, or enter None."});
+    if (r && r.providerOnFile) {
+      if (!String(S.currentProviderName||"").trim()) errs.push({message:"Enter the provider name currently on file at Summit."});
+      if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(S.currentProviderEmail||"")) errs.push({message:"Enter the email currently on file at Summit."});
+    }
+    if (r && r.emergency) {
+      if (!S.personal.emergencyName) errs.push({message:"Enter an emergency contact name."});
+      if (!S.personal.emergencyRelationship) errs.push({message:"Enter the emergency contact relationship."});
+      if (String(S.personal.emergencyPhone||"").replace(/\D/g,"").length < 10) errs.push({message:"Enter an emergency contact phone number."});
+    }
+    if (r && r.schools && role()) role().schools.forEach(school => {
+      const row = S.schools[school.id] || {};
+      if (!String(row.name||"").trim() || !/^\d{4}$/.test(String(row.year||""))) errs.push({message:"Enter "+school.label+" and the year you finished."});
+    });
+    const needsMal = r && r.documents.some(d => d.id==="malpractice" && d.mode==="required") && (S.applicationType==="initial" || S.applicationType==="reappointment");
+    if (needsMal) {
+      if (!S.personal.malpracticeCarrier) errs.push({message:"Enter the malpractice carrier."});
+      if (!S.personal.malpracticePolicy) errs.push({message:"Enter the malpractice policy number."});
+      if (!S.personal.malpracticeExp || S.personal.malpracticeExp < todayISO()) errs.push({message:"Enter a current malpractice expiration date."});
+      const per = Number(String(S.personal.malpracticePerOccurrence||"").replace(/[$,\s]/g, ""));
+      const agg = Number(String(S.personal.malpracticeAggregate||"").replace(/[$,\s]/g, ""));
+      if (!(per >= 1000000)) errs.push({message:"Malpractice limits must be at least $1,000,000 per occurrence."});
+      if (!(agg >= 3000000)) errs.push({message:"Malpractice limits must be at least $3,000,000 aggregate."});
+    }
+  }
+  if (id==="privileges") {
+    if(r.privilegeMode==="request" && role().privilegeForm!=="first_assist" && !S.privileges.length) errs.push({message:"Request at least one privilege."});
+    if(r.privilegeMode==="add-remove" && !Object.keys(S.actions).some(k=>S.actions[k]==="add"||S.actions[k]==="remove")) errs.push({message:"Mark at least one privilege to add or remove."});
+    if(r.reason==="required" && !String(S.reason||"").trim()) errs.push({message:"Enter the reason for this privilege change."});
+    if(r.privilegeMode==="request" && S.privileges.some(name => /other procedures/i.test(name)) && !String(S.otherProcedures||"").trim()) errs.push({message:"List the other procedures you are requesting."});
+    if(role().privilegeForm==="first_assist" && r.privilegeMode==="request") {
+      if (["Initial","Reappointment","Modification"].indexOf(S.firstAssist.appointmentType) < 0) errs.push({message:"Choose initial, reappointment, or modification on the first-assist form."});
+      if (!String(S.firstAssist.supervisingPhysician||"").trim()) errs.push({message:"Enter the supervising physician."});
+      if (!S.firstAssist.tasks.length) errs.push({message:"Request at least one first-assist task."});
+      if (!S.firstAssist.surgeons.some(row => String(row.name||"").trim() && String(row.procedures||"").trim())) errs.push({message:"List at least one supervising surgeon and the procedures."});
+    }
+    if(!S.signatures.privilege) errs.push({message:"Sign the privilege certification."});
+  }
   if (id==="job" && !S.signatures.job) errs.push({message:"Sign the job description acknowledgment."});
   if (id==="fluoro" && (!S.fluoroExclusions || !S.signatures.fluoro)) errs.push({message:"Acknowledge the fluoroscopy exclusions and sign."});
-    if (id==="immunizations") { r.immunizations.forEach(imm=>{ if(imm==="tb"){ tbErrors(errs); return; } const state=S.imm[imm]||{}; const meta=SUMMIT_CONFIG.immunizations.find(i=>i.id===imm); if(meta.declinable && state.choice!=="upload" && state.choice!=="decline") errs.push({message:"Choose a record or a declination for "+meta.label+"."}); else if(state.choice==="decline" && imm==="flu" && (!state.educated || !state.questionsAnswered || !state.mask || !state.reason || !String(state.reasonText||"").trim())) errs.push({message:"Complete the influenza education, reason, and acknowledgments before signing the declination."}); else if(state.choice==="decline" && !S.signatures["imm-"+imm]) errs.push({message:"Sign the "+meta.label+" declination."}); else if(state.choice!=="decline" && !(S.docFiles["imm-"+imm]||[]).length) errs.push({message:"Upload "+meta.label+"."}); else if(imm==="flu" && state.choice==="upload" && !fluDateOk_(state.date, todayISO())) errs.push({message: fluSeasonInfo_(todayISO()).inSeason ? "The influenza date must be in the current season, on or after October 1." : "Before October 1, the influenza date must be from the previous season (October 1 through March 31)."}); }); if(!S.signatures.health_status) errs.push({message:"Sign the health status attestation."}); }
-  if (id==="documents") { r.documents.forEach(doc=>{ if(doc.mode==="required" && !(S.docFiles[doc.id]||[]).length) errs.push({message:"Upload "+SUMMIT_CONFIG.docs[doc.id].label+"."}); if(doc.mode==="ifHeld" && !(S.docMeta[doc.id]&&S.docMeta[doc.id].held)) errs.push({message:"Say whether you hold "+SUMMIT_CONFIG.docs[doc.id].label+"."}); }); if(r.references){ for(let i=0;i<r.references;i++){ const ref=S.references[i]||{}; if(!ref.name||!ref.credentials||!ref.organization||!ref.relationship||!ref.yearsKnown||!ref.phone||!ref.email||(r.referenceSpecialty&&!ref.specialty)) errs.push({message:"Complete every required field for reference "+(i+1)+"."}); } } if(S.applicationType==="document_update" && !r.documents.some(doc=>S.docMeta[doc.id]&&S.docMeta[doc.id].selected && (S.docFiles[doc.id]||[]).length)) errs.push({message:"Update at least one document."}); if(S.applicationType==="document_update" && !S.signatures.document_update) errs.push({message:"Sign the document update certification."}); }
+    if (id==="immunizations") { r.immunizations.forEach(imm=>{ if(imm==="tb"){ tbErrors(errs); return; } const state=S.imm[imm]||{}; const meta=SUMMIT_CONFIG.immunizations.find(i=>i.id===imm); if(meta.declinable && state.choice!=="upload" && state.choice!=="decline") errs.push({message:"Choose a record or a declination for "+meta.label+"."}); else if(state.choice==="decline" && imm==="flu" && (!state.educated || !state.questionsAnswered || !state.mask || !state.reason || !String(state.reasonText||"").trim())) errs.push({message:"Complete the influenza education, reason, and acknowledgments before signing the declination."}); else if(state.choice==="decline" && !S.signatures["imm-"+imm]) errs.push({message:"Sign the "+meta.label+" declination."}); else if(state.choice!=="decline" && !readyFiles("imm-"+imm).length) errs.push({message:"Upload "+meta.label+"."}); else if(imm==="flu" && state.choice==="upload" && !fluDateOk_(state.date, todayISO())) errs.push({message: fluSeasonInfo_(todayISO()).inSeason ? "The influenza date must be in the current season, on or after October 1." : "Before October 1, the influenza date must be from the previous season (October 1 through March 31)."}); }); if(!S.signatures.health_status) errs.push({message:"Sign the health status attestation."}); }
+  if (id==="documents") {
+    r.documents.forEach(doc=>{
+      const meta = SUMMIT_CONFIG.docs[doc.id];
+      const state = S.docMeta[doc.id] || {};
+      const files = readyFiles(doc.id);
+      if (doc.mode==="required" && !files.length) errs.push({message:"Upload "+meta.label+"."});
+      if (doc.mode==="ifHeld" && state.held!=="yes" && state.held!=="no") errs.push({message:"Say whether you hold "+meta.label+"."});
+      if ((doc.mode==="ifHeld" && state.held==="yes" || doc.mode==="update" && state.selected) && !files.length) errs.push({message:"Upload "+meta.label+"."});
+      const needsDetails = doc.mode==="required" || state.held==="yes";
+      if (needsDetails && meta.number && !String(state.number||"").trim()) errs.push({message:"Enter the number for "+meta.label+"."});
+      if (meta.dea && state.number && !deaOk(state.number)) errs.push({message:"The DEA number does not look valid."});
+      if (needsDetails && meta.schedules && !state.schedulesConfirmed) errs.push({message:"Confirm that the DEA registration includes schedules 2, 2N, 3, 3N, 4, and 5."});
+      if ((meta.expires || doc.mode==="update") && files.length && (!state.expires || state.expires < todayISO())) errs.push({message:"Enter a current expiration date for "+meta.label+"."});
+    });
+    if(r.references){ for(let i=0;i<r.references;i++){ const ref=S.references[i]||{}; if(!ref.name||!ref.credentials||!ref.organization||!ref.relationship||!ref.yearsKnown||!ref.phone||!ref.email||(r.referenceSpecialty&&!ref.specialty)) errs.push({message:"Complete every required field for reference "+(i+1)+"."}); } }
+    if(S.applicationType==="document_update" && !r.documents.some(doc=>S.docMeta[doc.id]&&S.docMeta[doc.id].selected && readyFiles(doc.id).length)) errs.push({message:"Update at least one document."});
+    if(S.applicationType==="document_update" && !S.signatures.document_update) errs.push({message:"Sign the document update certification."});
+  }
   if (id==="questionnaire") { if(SUMMIT_CONFIG.healthQuestions.some(q=>!(S.questions[q.id]&&S.questions[q.id].answer))) errs.push({message:"Answer every health question."}); if(!S.signatures.questionnaire) errs.push({message:"Sign the health questionnaire."}); }
   if (id==="agreements") { const earlier={privilege:1,job:1,fluoro:1,health_status:1,questionnaire:1,specimen:1,caqh:1,resignation:1,document_update:1}; r.signatures.filter(sig=>!earlier[sig]).forEach(sig=>{ if(!S.signatures[sig]) errs.push({message:"Sign "+sig+"."}); }); if((S.applicationType==="initial"||S.applicationType==="reappointment") && !S.bylawsRead) errs.push({message:"Confirm that you have read the bylaws."}); }
   if (id==="specimen" && !S.signatures.specimen) errs.push({message:"Sign the specimen."});
-  if (id==="caqh" && (!S.caqh.number || !S.signatures.caqh || !(S.docFiles.caqh||[]).length)) errs.push({message:"Complete CAQH."});
+  if (id==="caqh" && (!S.caqh.number || !S.caqh.attestDate || !S.signatures.caqh || !readyFiles("caqh").length)) errs.push({message:"Complete CAQH."});
   if (id==="resign" && (!S.resignation.acknowledged || !S.signatures.resignation || !S.resignation.effectiveDate)) errs.push({message:"Complete the resignation and sign it."});
   return errs;
 }
@@ -440,19 +558,143 @@ function sign(id){
   S.errors=[];
   render();
 }
-async function addFiles(input){
+const uploadQueues = {};
+function addFiles(input){
   const id = input.dataset.file;
-  const accepted = [];
-  for (const file of Array.from(input.files||[])) {
-    if (file.size > MAX_FILE_BYTES) { S.errors=[{message:file.name+" is larger than 4 MB."}]; render(); return; }
-    accepted.push(file);
+  const incoming = Array.from(input.files || []);
+  input.value = "";
+  if (!incoming.length) return;
+  const run = uploadQueues[id] || Promise.resolve();
+  uploadQueues[id] = run.then(() => ingestFiles(id, incoming)).catch(() => {});
+}
+async function ingestFiles(id, incoming){
+  S.errors = [];
+  for (const original of incoming) {
+    const slot = { name: original.name, size: original.size, mime: original.type || "", status: "uploading", progress: 0, error: "", fileId: "" };
+    S.docFiles[id] = (S.docFiles[id] || []).concat([slot]);
+    const index = S.docFiles[id].length - 1;
+    render();
+    try {
+      if (!original.size) throw new Error(original.name + " is empty.");
+      const prepared = await prepareFile(original);
+      slot.name = prepared.name;
+      slot.mime = prepared.type || "";
+      slot.size = prepared.size;
+      if (prepared.size > MAX_FILE_BYTES) {
+        slot.status = "error";
+        slot.error = "This file is too large to send. Please use a file under 20 MB.";
+        render();
+        continue;
+      }
+      const fileId = await uploadPrepared(prepared, pct => { slot.progress = pct; paintProgress(id, index); });
+      slot.fileId = fileId;
+      slot.status = "stored";
+      slot.progress = 100;
+      slot.error = "";
+      render();
+    } catch (err) {
+      slot.status = "error";
+      slot.error = err && err.message ? err.message : "This file could not be uploaded.";
+      render();
+    }
   }
-  S.docFiles[id] = (S.docFiles[id]||[]).concat(accepted.map(file => ({file, name:file.name, size:file.size, mime:file.type})));
-  S.errors=[];
-  render();
+}
+function paintProgress(id, index){
+  const item = (S.docFiles[id] || [])[index];
+  const el = document.querySelector('[data-progress="'+id+"-"+index+'"]');
+  if (!el || !item) return;
+  const label = item.progress ? Math.round(item.progress) + "%" : "Preparing";
+  el.innerHTML = `<span class="file-name">${esc(item.name)}</span> ${esc(label)}<progress max="100" value="${Math.round(item.progress || 0)}"></progress>`;
 }
 function read64(file){return new Promise((resolve,reject)=>{const r=new FileReader(); r.onload=()=>{const t=String(r.result||""); const c=t.indexOf(","); resolve(c>=0?t.slice(c+1):t);}; r.onerror=()=>reject(r.error); r.readAsDataURL(file);});}
-async function filesOf(id){const out=[]; for (const item of S.docFiles[id]||[]) out.push({name:item.name, mime:item.mime||"application/pdf", data:await read64(item.file)}); return out;}
+function isPdf(file){ return file.type === "application/pdf" || /\.pdf$/i.test(file.name); }
+function isImage(file){ return /^image\/(jpeg|png|heic|heif)$/i.test(file.type || "") || /\.(jpe?g|png|heic|heif)$/i.test(file.name); }
+async function prepareFile(file){
+  if (isPdf(file)) {
+    if (file.size > MAX_FILE_BYTES) { const err = new Error("This file is too large to send. Please use a file under 20 MB."); err.friendly = true; throw err; }
+    return file;
+  }
+  if (!isImage(file)) throw new Error(file.name + " must be a PDF, JPEG, or PNG.");
+  const heic = /\.heic$/i.test(file.name) || /\.heif$/i.test(file.name) || /heic|heif/i.test(file.type || "");
+  try { return await compressImage(file); }
+  catch (err) {
+    if (heic) throw new Error(file.name + " could not be read. Please send a JPEG photo instead of HEIC.");
+    throw new Error(file.name + " could not be prepared. Please try a JPEG or PDF.");
+  }
+}
+async function compressImage(file){
+  const bitmap = await loadBitmap(file);
+  const width = bitmap.naturalWidth || bitmap.width;
+  const height = bitmap.naturalHeight || bitmap.height;
+  if (!width || !height) throw new Error("decode");
+  const scale = Math.min(1, IMAGE_EDGE / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  if (typeof bitmap.close === "function") bitmap.close();
+  const blob = await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("compress")), "image/jpeg", JPEG_QUALITY));
+  const base = String(file.name || "photo").replace(/\.[^.]+$/, "") || "photo";
+  return new File([blob], base + ".jpg", { type: "image/jpeg" });
+}
+async function loadBitmap(file){
+  if (typeof createImageBitmap === "function") {
+    try { return await createImageBitmap(file); } catch (err) { /* Fall through to an image element. */ }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("decode"));
+      img.src = url;
+    });
+  } finally { URL.revokeObjectURL(url); }
+}
+function postJson(obj, onProgress){
+  const body = JSON.stringify(obj);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", APPS_SCRIPT_URL);
+    xhr.setRequestHeader("Content-Type", "text/plain;charset=utf-8");
+    if (xhr.upload && onProgress) xhr.upload.onprogress = (ev) => { if (ev.lengthComputable && ev.total > 0) onProgress(Math.min(99, (ev.loaded / ev.total) * 100)); };
+    xhr.onload = () => {
+      let parsed = null;
+      try { parsed = JSON.parse(xhr.responseText || ""); } catch (err) { parsed = null; }
+      if (!parsed) { reject(new Error("The request could not be completed. Try again.")); return; }
+      resolve(parsed);
+    };
+    xhr.onerror = () => reject(new Error("The upload could not be sent. Check your connection and try this file again."));
+    xhr.send(body);
+  });
+}
+async function uploadPrepared(file, onProgress){
+  if (onProgress) onProgress(8);
+  const chunkBytes = 4 * 1024 * 1024;
+  if (file.size <= 12 * 1024 * 1024) {
+    const result = await postJson({ action: "upload", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", name: file.name, mime: file.type || "application/octet-stream", data: await read64(file) }, onProgress);
+    if (!result || result.status !== "stored" || !result.fileId) throw new Error((result && result.message) || "This file could not be uploaded.");
+    if (onProgress) onProgress(100);
+    return result.fileId;
+  }
+  const uploadId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+  const total = Math.ceil(file.size / chunkBytes);
+  for (let i = 0; i < total; i++) {
+    const slice = file.slice(i * chunkBytes, Math.min(file.size, (i + 1) * chunkBytes));
+    const result = await postJson({ action: "upload-chunk", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", uploadId, index: i, total, data: await read64(slice) }, pct => { if (onProgress) onProgress(((i + pct / 100) / total) * 100); });
+    if (!result || result.status !== "chunk") throw new Error((result && result.message) || "This file could not be uploaded.");
+  }
+  const done = await postJson({ action: "upload-finish", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", uploadId, total, name: file.name, mime: file.type || "application/octet-stream" });
+  if (!done || done.status !== "stored" || !done.fileId) throw new Error((done && done.message) || "This file could not be uploaded.");
+  if (onProgress) onProgress(100);
+  return done.fileId;
+}
+function filesOf(id){ return readyFiles(id).map(f => ({ name: f.name, mime: f.mime || "application/pdf", fileId: f.fileId })); }
 async function payload(){
   const r = req();
   const documents = [];
@@ -519,13 +761,22 @@ async function submit(){
   render();
   try {
     const result = await postApplication(JSON.stringify(await payload()));
-    if (!result || result.status !== "received" || !result.referenceNumber) throw new Error((result && result.message) || "The application was not accepted.");
+    if (!result || result.status !== "received" || !result.referenceNumber) {
+      const details = result && Array.isArray(result.errors) ? result.errors.filter(Boolean) : [];
+      const err = new Error(details[0] || (result && result.message) || "The application was not accepted.");
+      err.details = details;
+      throw err;
+    }
     S.result = result;
+    clearLocal();
+    S.restoredBanner = false;
+    S.laterNote = "";
     S.submitting = false;
+    S.savingLater = false;
     render();
   } catch (err) {
     S.submitting = false;
-    S.errors = [{message: err.message || "The application could not be sent. Do not submit again until you know whether it was saved."}];
+    S.errors = err.details && err.details.length ? err.details.map(message => ({message})) : [{message: err.message || "The application could not be sent. Do not submit again until you know whether it was saved."}];
     render();
   }
 }
@@ -534,6 +785,8 @@ document.addEventListener("click", e => {
   const btn = e.target.closest("button");
   if (!btn) return;
   if (btn.dataset.action==="back") { S.step=Math.max(0,S.step-1); S.errors=[]; render(); }
+  if (btn.dataset.action==="start-over") { startOver(); return; }
+  if (btn.dataset.action==="save-later") { saveLater(); return; }
   if (btn.dataset.action==="sign") sign(btn.dataset.id);
   if (btn.dataset.action==="clear-sig") { delete S.signatures[btn.dataset.id]; render(); }
   if (btn.dataset.action==="clear-pad") { const c=document.getElementById("pad-"+btn.dataset.id); if(c) c.getContext("2d").clearRect(0,0,c.width,c.height); }
@@ -579,8 +832,9 @@ document.addEventListener("change", e => {
   if (el.name==="fluoro-proc") { S.fluoroProcs=S.fluoroProcs||[]; if(el.checked) S.fluoroProcs.push(el.value); else S.fluoroProcs=S.fluoroProcs.filter(x=>x!==el.value); }
   if (el.name==="appointmentType") S.firstAssist.appointmentType=el.value;
   if (el.dataset.bind) setPath(el.dataset.bind, el.value);
+  saveLocal();
 });
-document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.bind && e.target.type!=="radio" && e.target.type!=="checkbox") setPath(e.target.dataset.bind, e.target.value); });
+document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.bind && e.target.type!=="radio" && e.target.type!=="checkbox") setPath(e.target.dataset.bind, e.target.value); saveLocal(); });
 document.addEventListener("dragover", e => { if (e.target.closest && e.target.closest(".drop")) e.preventDefault(); });
 document.addEventListener("drop", e => {
   const zone = e.target.closest && e.target.closest(".drop");
@@ -591,14 +845,158 @@ document.addEventListener("drop", e => {
   input.files = e.dataTransfer.files;
   input.dispatchEvent(new Event("change", {bubbles:true}));
 });
-(function applyQuery(){
-  const params = new URLSearchParams(location.search);
+function snapshot(){
+  const files = {};
+  Object.keys(S.docFiles).forEach(id => {
+    files[id] = readyFiles(id).map(f => ({ name: f.name, size: f.size || 0, mime: f.mime || "", fileId: f.fileId, status: "stored" }));
+  });
+  return {
+    step: S.step, applicationType: S.applicationType, role: S.role, personal: S.personal, schools: S.schools,
+    privileges: S.privileges, actions: S.actions, otherProcedures: S.otherProcedures, firstAssist: S.firstAssist,
+    resignation: S.resignation, currentProviderName: S.currentProviderName, currentProviderEmail: S.currentProviderEmail,
+    changesSince: S.changesSince, reason: S.reason, specimenChanged: !!S.specimenChanged, bylawsRead: !!S.bylawsRead,
+    privacyAcceptedAt: S.privacyAcceptedAt, docMeta: S.docMeta, imm: S.imm, references: S.references, questions: S.questions,
+    signatures: S.signatures, caqh: S.caqh, drafts: S.drafts, clientId: S.clientId, reminderReference: S.reminderReference,
+    fluoroExclusions: !!S.fluoroExclusions, fluoroViews: S.fluoroViews || [], fluoroProcs: S.fluoroProcs || [],
+    tbSymptoms: S.tbSymptoms || {}, tbRisk: S.tbRisk || {}, specimenCredentials: S.specimenCredentials || "",
+    specimenLicense: S.specimenLicense || "", cmeHours: S.cmeHours || "", files: files
+  };
+}
+function snapshotUseful(state){
+  if (!state || typeof state !== "object") return false;
+  if (state.applicationType || state.role || state.step) return true;
+  if (state.personal && (state.personal.firstName || state.personal.lastName || state.personal.email)) return true;
+  if (state.files && Object.keys(state.files).some(id => (state.files[id] || []).length)) return true;
+  return false;
+}
+function saveLocal(){
+  if (!S.hydrated || S.restoring || S.result) return;
+  const copy = snapshot();
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(copy)); }
+  catch (err) {
+    try { copy.signatures = {}; localStorage.setItem(PROGRESS_KEY, JSON.stringify(copy)); }
+    catch (err2) { /* The browser storage is full. The server draft is still available. */ }
+  }
+}
+function clearLocal(){ try { localStorage.removeItem(PROGRESS_KEY); } catch (err) { /* Storage may be blocked. */ } }
+function applySnapshot(state, banner){
+  if (!state || typeof state !== "object") return;
+  S.restoring = true;
+  ["step","applicationType","role","personal","schools","privileges","actions","otherProcedures","firstAssist","resignation","currentProviderName","currentProviderEmail","changesSince","reason","specimenChanged","bylawsRead","privacyAcceptedAt","docMeta","imm","references","questions","signatures","caqh","drafts","clientId","reminderReference","fluoroExclusions","fluoroViews","fluoroProcs","tbSymptoms","tbRisk","specimenCredentials","specimenLicense","cmeHours"].forEach(key => {
+    if (state[key] !== undefined && state[key] !== null) S[key] = state[key];
+  });
+  S.docFiles = {};
+  const files = state.files || {};
+  Object.keys(files).forEach(id => {
+    S.docFiles[id] = (files[id] || []).filter(f => f && f.fileId).map(f => ({ name: f.name, size: f.size || 0, mime: f.mime || "", fileId: f.fileId, status: "stored", progress: 100 }));
+  });
+  S.errors = [];
+  S.restoredBanner = !!banner;
+  S.restoring = false;
+}
+function startOver(){
+  clearLocal();
+  S.step = 0;
+  S.applicationType = "";
+  S.role = "";
+  S.personal = {};
+  S.schools = {};
+  S.privileges = [];
+  S.actions = {};
+  S.otherProcedures = "";
+  S.firstAssist = {appointmentType:"", supervisingPhysician:"", tasks:[], surgeons:[{name:"", procedures:""}]};
+  S.resignation = {effectiveDate:"", scope:"all", privileges:[], reason:"", acknowledged:false};
+  S.currentProviderName = "";
+  S.currentProviderEmail = "";
+  S.changesSince = "";
+  S.reason = "";
+  S.specimenChanged = false;
+  S.bylawsRead = false;
+  S.privacyAcceptedAt = "";
+  S.docFiles = {};
+  S.docMeta = {};
+  S.imm = {};
+  S.references = [];
+  S.questions = {};
+  S.signatures = {};
+  S.caqh = {number:"", attestDate:""};
+  S.drafts = {};
+  S.honeypot = "";
+  S.errors = [];
+  S.result = null;
+  S.reminderReference = "";
+  S.clientId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+  S.restoredBanner = false;
+  S.laterNote = "";
+  S.fluoroExclusions = false;
+  S.fluoroViews = [];
+  S.fluoroProcs = [];
+  S.tbSymptoms = {};
+  S.tbRisk = {};
+  S.specimenCredentials = "";
+  S.specimenLicense = "";
+  S.cmeHours = "";
+  S.submitting = false;
+  S.savingLater = false;
+  try { history.replaceState({}, "", location.pathname); } catch (err) { /* The address can stay. */ }
+  render();
+}
+async function saveLater(){
+  if (S.submitting || S.result) return;
+  sync();
+  const email = String(S.personal.email || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { S.errors = [{message:"Enter your email address before saving to finish later."}]; render(); return; }
+  if (fileBusy()) { S.errors = [{message:"Please wait until each file finishes uploading."}]; render(); return; }
+  S.savingLater = true;
+  S.submitting = true;
+  S.errors = [];
+  render();
+  try {
+    const result = await postJson({ action: "save-draft", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", email: email, state: snapshot() });
+    if (!result || result.status !== "saved" || !result.expires) throw new Error((result && result.message) || "The draft could not be saved.");
+    S.laterNote = "A link to finish this application was emailed to you. It expires on " + result.expires + ". The link contains only a private code.";
+    S.savingLater = false;
+    S.submitting = false;
+    render();
+  } catch (err) {
+    S.savingLater = false;
+    S.submitting = false;
+    S.errors = [{message: err.message || "The draft could not be saved."}];
+    render();
+  }
+}
+function applyPreset(params){
   const preset = params.get("applicationType") || "";
-  if (SUMMIT_CONFIG.applicationTypes.some(type => type.id === preset)) S.applicationType = preset;
+  if (SUMMIT_CONFIG.applicationTypes.some(type => type.id === preset) && !S.applicationType) S.applicationType = preset;
   const reference = params.get("reference") || "";
-  if (/^[A-Za-z]{2,4}-\d{8}-[A-Za-z0-9]+$/.test(reference)) S.reminderReference = reference;
+  if (/^[A-Za-z]{2,4}-\d{8}-[A-Za-z0-9]+$/.test(reference) && !S.reminderReference) S.reminderReference = reference;
+}
+(async function boot(){
+  const params = new URLSearchParams(location.search);
+  const resume = params.get("resume") || "";
+  if (/^[A-Za-z0-9]{32,128}$/.test(resume)) {
+    try {
+      const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+      const response = await fetch(APPS_SCRIPT_URL + join + "resume=" + encodeURIComponent(resume), {method:"GET", redirect:"follow"});
+      const parsed = JSON.parse(await response.text());
+      if (!parsed || parsed.status !== "draft" || !parsed.state) throw new Error((parsed && parsed.message) || "This link could not be opened.");
+      applySnapshot(parsed.state, true);
+    } catch (err) {
+      S.errors = [{message: err.message || "This link could not be opened."}];
+    }
+  } else {
+    let restored = false;
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      const saved = raw ? JSON.parse(raw) : null;
+      if (snapshotUseful(saved)) { applySnapshot(saved, true); restored = true; }
+    } catch (err) { restored = false; }
+    if (!restored) applyPreset(params);
+    else applyPreset(params);
+  }
+  S.hydrated = true;
+  render();
 })();
-render();
 </script>
 </body>
 </html>
