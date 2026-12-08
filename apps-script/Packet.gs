@@ -38,6 +38,9 @@ function classifyCredentialFile_(name) {
     if (/Influenza|mask/i.test(text)) return "influenza";
     return "attestations";
   }
+  if (/Peer Evaluation/i.test(text) || /Reappraisal Data Summary/i.test(text)) return "references";
+  if (/Privileges Granted or Withdrawn/i.test(text)) return "appointment";
+  if (/Verification summary/i.test(text)) return "psv";
   if (/^signature-|^initials-/.test(text)) return "attestations";
   return groups[id] || "uploads";
 }

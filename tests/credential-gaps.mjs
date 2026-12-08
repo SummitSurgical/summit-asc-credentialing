@@ -90,8 +90,14 @@ const server = loadServer((url) => {
 const cfg = { today: "2026-12-08", now: Date.now(), maxFile: 4 * 1024 * 1024, maxTotal: 80 * 1024 * 1024 };
 function file(name) { return { name, data: pdf }; }
 function sig(name) { return { signedBy: name, signedAt: stamp, drawing: png }; }
+body.personal.engagement = "independent contractor";
+body.personal.contractReference = "None";
+body.personal.crnaRestrictions = "None";
+body.personal.crnaProgramAccreditor = "Example Council";
+body.personal.crnaGraduationDate = "2010-06-01";
+body.questions = [{ id: "q_change", answer: "No", explanation: "" }];
 body.documents.forEach((doc) => { doc.files = [file(doc.id + ".pdf")]; });
-["esign", "privilege", "provider", "release"].forEach((id) => { body.signatures[id] = sig("Casey Quinn"); });
+["esign", "privilege", "provider", "release", "crna_supervision", "crna_guidelines"].forEach((id) => { body.signatures[id] = sig("Casey Quinn"); });
 const accepted = server.validateSubmission_(JSON.stringify(body), cfg);
 assert(!accepted.error, "CHG CRNA with NPI 1234567893 and a reason: " + JSON.stringify(accepted.error && accepted.error.errors));
 assert(accepted.value.personal.npi === "1234567893", "server strips spaces before the Luhn check");

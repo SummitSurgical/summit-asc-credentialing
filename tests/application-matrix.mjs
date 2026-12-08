@@ -107,14 +107,20 @@ function payload(roleId, type) {
       emergencyName: "Pat Example", emergencyRelationship: "Spouse", emergencyPhone: "7025550199",
       schools: (role.schools || []).map((school) => ({ id: school.id, name: "Example School", year: "2008" })),
       malpracticeCarrier: "Example Mutual", malpracticePolicy: "EX-100", malpracticeExp: "2027-12-31",
-      malpracticePerOccurrence: "1000000", malpracticeAggregate: "3000000"
+      malpracticePerOccurrence: "1000000", malpracticeAggregate: "3000000",
+      engagement: "independent contractor", contractReference: "None",
+      crnaRestrictions: roleId === "crna" ? "None" : "",
+      crnaProgramAccreditor: roleId === "crna" ? "Example Council" : "",
+      crnaGraduationDate: roleId === "crna" ? "2010-06-01" : "",
+      stCeHours: roleId === "surgical_tech" ? "15" : "",
+      cstCertified: "yes"
     },
     currentProviderName: name, currentProviderEmail: type + "." + roleId + "@example.com",
     changesSince: "None", reason: "Requesting a change in clinical privileges",
     specimenChanged: false, bylawsRead: true, privacyAcceptedAt: stamp,
     privileges, privilegeActions: actions, otherProcedures: "",
     firstAssist: { appointmentType: type === "reappointment" ? "Reappointment" : "Initial", supervisingPhysician: "Alex Rivera MD", tasks: ["Patient positioning"], surgeons: [{ name: "Alex Rivera", procedures: "SI fusion" }] },
-    resignation: { effectiveDate: "2027-01-15", scope: "all", privileges: [], reason: "", acknowledged: true },
+    resignation: { effectiveDate: "2027-01-15", scope: "all", privileges: [], reason: "", acknowledged: true, underInvestigation: "No" },
     documents, immunizations: [], references: [], questions: [], signatures: {}, caqh: null
   };
   data.credentialsFix = roleId;

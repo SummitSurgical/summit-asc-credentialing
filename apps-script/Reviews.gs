@@ -91,6 +91,7 @@ function privilegeFormModel_(value, options) {
     credentials: (value.personal || {}).credentials || "",
     specialty: value.roleLabel || "",
     applicationType: value.typeLabel || value.applicationType || "",
+    role: value.role || "",
     reference: value.reference || "",
     date: options.date || "",
     generated: options.generated || "",
@@ -154,7 +155,7 @@ function privilegeFormHtml_(model) {
     rows + "</tbody></table><section class=\"sig\"><p><strong>Applicant attestation.</strong> " + htmlEscape_(model.attestation) + "</p><p>Typed name: " + htmlEscape_(model.applicantSignature && model.applicantSignature.signedBy) + " · " + htmlEscape_(model.applicantSignature && model.applicantSignature.signedAt) + "</p>" +
     signatureImg_(model.applicantSignature) + "</section><section class=\"sig\"><div class=\"sigbox\"><strong>Medical Director</strong><p>Name: " + htmlEscape_(model.mdSignature && model.mdSignature.signedBy) + "</p>" + signatureImg_(model.mdSignature) + "<p>Date: " + htmlEscape_(model.mdSignature && model.mdSignature.signedAt) + "</p></div>" +
     "<div class=\"sigbox\"><strong>Governing Body Chair</strong><p>Name: " + htmlEscape_(model.gbSignature && model.gbSignature.signedBy) + "</p>" + signatureImg_(model.gbSignature) + "<p>Date: " + htmlEscape_(model.gbSignature && model.gbSignature.signedAt) + "</p></div></section>" +
-    "<p class=\"foot\">Summit Surgical Center | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + " | Confidential credentialing file</p></body></html>";
+    "<p class=\"foot\">" + htmlEscape_(SUMMIT_CONFIG.limitNotice) + (model.role === "crna" ? " " + htmlEscape_(SUMMIT_CONFIG.crnaSupervisionLine) : "") + " Summit Surgical Center | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + " | Confidential credentialing file</p></body></html>";
 }
 
 function termMonths_(applicationType) {
@@ -178,7 +179,11 @@ function reviewDates_(applicationType, today, posted) {
 
 function letterHtml_(model) {
   var template = SUMMIT_CONFIG.letterTemplates[model.kind] || { title: model.kind, paragraphs: [] };
-  var body = (template.paragraphs || []).map(function (paragraph) { return "<p>" + htmlEscape_(paragraph) + "</p>"; }).join("");
+  var staffCategory = model.staffCategory || staffCategoryFor_(model.role);
+  var authority = model.authority || "action by written delegation dated ___";
+  var body = (template.paragraphs || []).map(function (paragraph) {
+    return "<p>" + htmlEscape_(String(paragraph).replace(/\{staffCategory\}/g, staffCategory).replace(/\{authority\}/g, authority)) + "</p>";
+  }).join("") + "<p>" + htmlEscape_(SUMMIT_CONFIG.limitNotice) + "</p>" + (model.role === "crna" ? "<p>" + htmlEscape_(SUMMIT_CONFIG.crnaSupervisionLine) + "</p>" : "");
   var rows = (model.lines || []).map(function (line) {
     return "<tr><td>" + htmlEscape_(line.name) + "</td><td>" + htmlEscape_(line.status) + "</td><td>" + htmlEscape_(line.conditions || "") + "</td></tr>";
   }).join("");
@@ -217,6 +222,7 @@ function letterModel_(value, kind, dates, lines, mdSignature, gbSignature) {
     credentials: value.personal.credentials || "", specialty: value.roleLabel || "",
     date: dates.appointmentStart || dates.effective || "", dateLine: dateLine, lines: lines,
     reference: value.reference, applicationType: value.typeLabel || value.applicationType, generated: dates.generated || "",
+    role: value.role, staffCategory: staffCategoryFor_(value.role), authority: dates.authority || "",
     mdSignature: mdSignature, gbSignature: gbSignature
   };
 }
@@ -226,8 +232,11 @@ function saveReviewSnapshot_(folder, value) {
     var snapshot = {
       reference: value.reference, applicationType: value.applicationType, typeLabel: value.typeLabel,
       role: value.role, roleLabel: value.roleLabel,
-      personal: { firstName: value.personal.firstName, lastName: value.personal.lastName, credentials: value.personal.credentials },
+      personal: { firstName: value.personal.firstName, lastName: value.personal.lastName, credentials: value.personal.credentials, email: value.personal.email },
       privileges: value.privileges || [], privilegeActions: value.privilegeActions || [],
+      otherProcedures: value.otherProcedures || "", fluoroscopy: { views: value.fluoroViews || [], procedures: value.fluoroProcs || [] },
+      firstAssist: value.firstAssist || null, engagement: value.personal.engagement || "", crnaRestrictions: value.personal.crnaRestrictions || "",
+      staffCategory: staffCategoryFor_(value.role), privilegedPracticeSummary: value.privilegedPracticeSummary || "",
       applicantSignature: value.signatures && value.signatures.privilege ? value.signatures.privilege : null
     };
     var created = folder.createFile(Utilities.newBlob(JSON.stringify(snapshot), "application/json", "review-snapshot.json"));
@@ -284,7 +293,24 @@ function validateReviewSubmission_(stage, lines, body) {
       } else if (item.decision === "conditions" && !clip_(item.conditions, 500)) {
         errors.push("Enter the conditions for each conditional approval.");
       }
+      if (stage === "gb" && body && body.mdDecisions) {
+        var prior = (body.mdDecisions[line.name] || {}).decision || "";
+        if (prior && item.decision && prior !== item.decision && !clip_(item.rationale, 500)) errors.push("Explain why the Governing Body decision differs for " + line.name + ".");
+      }
     });
+  }
+  if (stage === "md" || stage === "gb") {
+    if (!body || body.conflictCheck !== true) errors.push("Confirm that you have no financial or personal relationship with this applicant that would affect your review.");
+    if (reviewerBlocked_(body && body.reviewerEmail, body && body.applicantEmail)) errors.push("A reviewer cannot use the applicant's email address.");
+  }
+  if (stage === "md") {
+    if (!clip_(body && body.mdRecommendation, 40)) errors.push("Enter the Medical Director recommendation.");
+    if (!clip_(body && body.mdRationale, 20)) errors.push("Enter the reason for the Medical Director recommendation.");
+    if (body && body.needsFluoroReview && body.fluoroscopyReview !== true) errors.push("Confirm the fluoroscopy or radiology qualification review.");
+  }
+  if (stage === "gb") {
+    if (body && (body.governingBodyAuthority !== "delegation" && body.governingBodyAuthority !== "meeting")) errors.push("Choose the governing body authority for this decision.");
+    if (body && !isoDateOk_(body.authorityDate)) errors.push("Enter the delegation or meeting date.");
   }
   if (body && body.needsTempDates && (!isoDateOk_(body.effective) || !isoDateOk_(body.tempEnd) || body.tempEnd < body.effective)) {
     errors.push("Enter a temporary privileges effective date and an end date on or after it.");
@@ -451,6 +477,19 @@ function startReview_(cfg, params) {
   if (!adminOk_(params.adminToken)) return { status: "error", message: "The administrator token was not accepted." };
   var reference = String(params.reference || "").trim();
   if (!reference) return { status: "error", message: "Enter a reference number." };
+  var rows = Object.prototype.hasOwnProperty.call(params, "verificationRows") ? params.verificationRows : loadVerificationRows_(cfg, reference);
+  var peers = Object.prototype.hasOwnProperty.call(params, "peerRows") ? params.peerRows : [];
+  var gate = reviewGateFromRows_(rows, peers, {
+    dea: params.dea === true, board: params.board === true,
+    npdbRequired: SUMMIT_CONFIG.policy && SUMMIT_CONFIG.policy.npdbQueriesRequired === true,
+    peerCount: params.peerCount == null ? requiredPeerCount_(cfg, reference) : Number(params.peerCount), checklist: params.checklist || []
+  });
+  if (gate.missing.length) {
+    if (params.override === "yes") {
+      if (!clip_(params.overrideReason, 500)) return { status: "error", message: "Enter the reason for overriding the verification gate." };
+      auditReview_(cfg, reference, "md", "override " + clip_(params.overrideReason, 300), "");
+    } else return { status: "error", message: gate.message, errors: gate.missing };
+  }
   return beginStage_(cfg, reference, "md");
 }
 
@@ -583,6 +622,8 @@ function signReview_(cfg, data) {
   var lines = privilegeLines_(snapshot);
   data.needsTempDates = snapshot.applicationType === "initial" && (row.stage === "md" || row.stage === "gb");
   data.needsAppointmentEnd = (snapshot.applicationType === "initial" || snapshot.applicationType === "reappointment") && (row.stage === "gb" || row.stage === "md_letter");
+  data.applicantEmail = (record && record.Email) || (snapshot.personal && snapshot.personal.email) || "";
+  if (row.stage === "gb") data.mdDecisions = (savedDecision_(cfg, row.reference, "md").decisions) || {};
   var errors = validateReviewSubmission_(row.stage, lines, data);
   if (errors.length) return { status: "error", message: errors[0], errors: errors };
   var sheet = reviewSheet_(cfg);

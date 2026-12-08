@@ -33,7 +33,7 @@ var APPLICATION_HEADERS = [
   "Signature Log", "Drive Folder URL", "Drive Folder Id", "Notification Email Sent", "Client IP", "Check Payload", "Status",
   "Privilege Review Status", "Medical Director Decision Date", "Governing Body Decision Date",
   "Privileges Approved", "Privileges Denied", "Delineation PDF", "Temporary Privileges Letter", "Appointment Letter", "Combined Credentialing File",
-  "NPI Name Check", "Signed Documents"
+  "NPI Name Check", "Signed Documents", "Appointment Start", "Appointment End", "Reappraisal Due", "Staff Category", "Engagement"
 ];
 
 var VERIFICATION_HEADERS = [
@@ -68,6 +68,21 @@ var MANUAL_CHECKS = [
 function doGet(e) {
   var params = e && e.parameter ? e.parameter : {};
   if (String(params.action || "") === "npiCheck") return json_(handleNpiCheck_(params));
+  if (String(params.action || "") === "roster-export") {
+    try {
+      var rosterCfg = readConfig_();
+      if (rosterCfg.error) return json_(rosterCfg.error);
+      if (!adminOk_(params.adminToken)) return json_({ status: "error", message: "The administrator token was not accepted." });
+      return json_({ status: "ok", message: "The operating room roster will be generated from the Privilege Roster sheet.", title: "Operating Room Surgical Privilege Roster" });
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The roster could not be exported." });
+    }
+  }
+  var peerToken = String(params.peer || "").trim();
+  if (peerToken) {
+    return json_({ status: "open", message: "Complete the peer evaluation. It is stored with the credentialing file and is not sent to NPDB." });
+  }
   if (String(params.action || "") === "rebuildFile") {
     try {
       var rebuildCfg = readConfig_();
@@ -313,7 +328,8 @@ function validateSubmission_(contents, cfg) {
     addedSedation: type.id === "change" && chosen.indexOf(supervision.sedation) !== -1,
     fluoroPermit: type.id !== "change" && chosen.indexOf(supervision.fluoro) !== -1,
     addedFluoroPermit: type.id === "change" && chosen.indexOf(supervision.fluoro) !== -1,
-    specimenChanged: !!data.specimenChanged
+    specimenChanged: !!data.specimenChanged,
+    uncertified: !!(data.personal && data.personal.cstCertified === "no")
   });
   if (!req || req.error) return { error: { status: "error", message: req && req.error ? req.error : "This application type does not apply to the selected role." } };
 
@@ -350,7 +366,8 @@ function validateSubmission_(contents, cfg) {
     privacyAcceptedAt: cleanStamp_(data.privacyAcceptedAt, cfg),
     clientSubmissionId: clip_(data.clientSubmissionId, 80),
     npiNameCheck: npiCheck.flag || "",
-    fluoroViews: cleanList_(data.fluoroViews), fluoroProcs: cleanList_(data.fluoroProcs), fluoroExclusions: data.fluoroExclusions === true
+    fluoroViews: cleanList_(data.fluoroViews), fluoroProcs: cleanList_(data.fluoroProcs), fluoroExclusions: data.fluoroExclusions === true,
+    staffCategory: staffCategoryFor_(data.role)
   } };
 }
 
@@ -365,6 +382,10 @@ function cleanPersonal_(raw, role, req, type, cfg, errors) {
     npi: String(p.npi || "").replace(/\D/g, ""), gaps: clip_(p.gaps, 2000),
     emergencyName: clip_(p.emergencyName, 80), emergencyRelationship: clip_(p.emergencyRelationship, 80),
     emergencyPhone: clip_(p.emergencyPhone, 30),
+    engagement: clip_(p.engagement, 40), contractReference: clip_(p.contractReference, 80),
+    crnaRestrictions: clip_(p.crnaRestrictions, 500), crnaProgramAccreditor: clip_(p.crnaProgramAccreditor, 160),
+    crnaGraduationDate: clip_(p.crnaGraduationDate, 10), stCeHours: clip_(p.stCeHours, 8),
+    cstCertified: clip_(p.cstCertified, 8),
     schools: [],
     malpracticeCarrier: clip_(p.malpracticeCarrier, 160), malpracticePolicy: clip_(p.malpracticePolicy, 40),
     malpracticeExp: clip_(p.malpracticeExp, 10),
@@ -429,6 +450,7 @@ function cleanTypeFields_(data, req, type, role, cfg, errors) {
     if (resignation.scope !== "all" && resignation.scope !== "specific") errors.push("Choose whether the resignation covers all privileges or specific ones.");
     if (!role.privilegeForm && resignation.scope === "specific") errors.push("This role resigns from the whole role.");
     if (resignation.acknowledged !== true) errors.push("Acknowledge responsibility for records and follow-up already in progress.");
+    if (resignation.underInvestigation !== "Yes" && resignation.underInvestigation !== "No") errors.push("Say whether you are under investigation by Summit, or whether one has been planned.");
   }
   if (role.privilegeForm === "first_assist" && (type === "initial" || type === "reappointment")) {
     var assist = data.firstAssist || {};
@@ -437,6 +459,22 @@ function cleanTypeFields_(data, req, type, role, cfg, errors) {
     if (!Array.isArray(assist.tasks) || !assist.tasks.length) errors.push("Request at least one first-assist task.");
     var namedSurgeon = Array.isArray(assist.surgeons) && assist.surgeons.some(function (row) { return clip_(row && row.name, 120) && clip_(row && row.procedures, 300); });
     if (!namedSurgeon) errors.push("List at least one supervising surgeon and the procedures.");
+  }
+  if (type === "initial" || type === "reappointment" || type === "change") {
+    var engagement = clip_(data.personal && data.personal.engagement, 40);
+    if (["employee", "independent contractor", "locum tenens", "teleradiology"].indexOf(engagement) === -1) errors.push("Choose how you work at Summit.");
+    requireText_(clip_(data.personal && data.personal.contractReference, 80), "Enter the contract or agreement reference, or None.", errors);
+  }
+  if (role.id === "crna" && (type === "initial" || type === "reappointment" || type === "change")) {
+    requireText_(clip_(data.personal && data.personal.crnaRestrictions, 500), "Enter the anesthesia types your certificate limits you to, or None.", errors);
+    requireText_(clip_(data.personal && data.personal.crnaProgramAccreditor, 160), "Enter the nurse anesthesia program and its accrediting body.", errors);
+    if (!isoDateOk_(data.personal && data.personal.crnaGraduationDate)) errors.push("Enter the nurse anesthesia program graduation date.");
+  }
+  if (role.id === "surgical_tech" && (type === "initial" || type === "reappointment")) {
+    if (!(Number(data.personal && data.personal.stCeHours) >= 15)) errors.push("Enter at least 15 continuing education hours for the year.");
+    if ((data.personal && data.personal.cstCertified) === "no" && !(req.documents || []).some(function (doc) { return doc.id === "competency_eval"; })) {
+      errors.push("Upload the competency evaluation and the search documentation.");
+    }
   }
 }
 
@@ -577,6 +615,7 @@ function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
     if (!files.length || !isoDateOk_(date) || date > cfg.today || date < addMonthsIso_(cfg.today, -12)) errors.push("Upload an IGRA or TST dated within the past 12 months.");
     if (!result) errors.push("Enter the TB test result.");
     if (testType === "tst" && !/^\d{1,2}$/.test(induration)) errors.push("Enter the TST induration in millimeters.");
+    if (testType === "tst" && incoming.twoStepComplete !== "yes" && incoming.twoStepComplete !== "no") errors.push("Say whether the two-step skin test is complete.");
   }
   if (applicationType === "initial" && baseline === "prior") {
     if (!isoDateOk_(positiveDate) || positiveDate > cfg.today) errors.push("Enter the date of the positive TB test.");
@@ -648,12 +687,12 @@ function cleanQuestions_(raw, req, personal, cfg, errors, bag) {
   if (!req.questionnaire) return [];
   var byId = {};
   if (Array.isArray(raw)) raw.forEach(function (item) { if (item && item.id) byId[item.id] = item; });
-  return SUMMIT_CONFIG.healthQuestions.map(function (question) {
+  return questionsFor_(req).map(function (question) {
     var incoming = byId[question.id] || {};
     var answer = incoming.answer === "Yes" || incoming.answer === "No" ? incoming.answer : "";
     if (!answer) errors.push("Answer: " + question.text);
     var explanation = clip_(incoming.explanation, 4000);
-    if (answer === "Yes" && explanation.length < 10) errors.push("Explain: " + question.text);
+    if (answer === "Yes" && explanation.length < 30) errors.push("Explain: " + question.text);
     var files = answer === "Yes" ? cleanFiles_(incoming.files || [], {}, "Explanation for question " + question.id, cfg, errors, bag) : [];
     return { id: question.id, text: question.text, answer: answer, explanation: explanation, files: files };
   });
@@ -801,6 +840,7 @@ function persist_(value, cfg) {
   try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
   try { markDraftSubmitted_(cfg, value.clientSubmissionId); } catch (err) { console.error(err); }
   try { scheduleCombinedFile_(value.reference); } catch (err) { console.error(err); }
+  try { sendPeerInvites_(cfg, value); } catch (err) { console.error(err); }
   return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
 }
 
@@ -1210,6 +1250,7 @@ function runQueuedChecks() {
 
 function refreshLeieMonthly() { fetchLeie_(true); }
 function rescreenActiveMonthly() {
+  rescreenActiveMonthly.seen = {};
   var cfg = readConfig_();
   if (cfg.error) return;
   var ss = SpreadsheetApp.openById(cfg.sheetId);
@@ -1221,9 +1262,15 @@ function rescreenActiveMonthly() {
   var refCol = header.indexOf("Reference Number");
   for (var i = 1; i < values.length; i++) {
     var status = String(values[i][statusCol] || "");
-    if (status === "Received" || status === "In review" || status === "Active") {
-      try { runChecksForReference_(String(values[i][refCol]), ["OIG LEIE", "SAM"]); } catch (err) { console.error(err); }
-    }
+    if (!rescreenStatusOk_(status)) continue;
+    var emailCol = header.indexOf("Email");
+    var npiCol = header.indexOf("NPI");
+    var seen = arguments[0] && arguments[0].seen;
+    var key = rescreenKey_(emailCol >= 0 ? values[i][emailCol] : "", npiCol >= 0 ? values[i][npiCol] : "");
+    if (rescreenActiveMonthly.seen[key]) continue;
+    rescreenActiveMonthly.seen[key] = true;
+    try { runChecksForReference_(String(values[i][refCol]), ["OIG LEIE", "SAM"]); } catch (err) { console.error(err); }
+    try { setApplicationCells_(cfg, String(values[i][refCol]), { "Last exclusion screen": Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd") }); } catch (err) { console.error(err); }
   }
 }
 
@@ -1741,7 +1788,7 @@ function appliesManual_(check, value) {
   return "Yes";
 }
 function signatureLabel_(id) {
-  var labels = { esign: "Electronic signature consent", bylaws: "Bylaws agreement", release: "Authorization and release", medicare: "Medicare acknowledgment", provider: "Provider attestation", questionnaire: "Health questionnaire", peer_review: "Peer review", hipaa: "HIPAA", background: "Background and exclusion checks", attachments: "Attachments certification", health_status: "Health status", privilege: "Privilege certification", job: "Job description acknowledgment", cme: "CME / CEU attestation", specimen: "Signature specimen", fluoro: "Fluoroscopy addendum", caqh: "CAQH", resignation: "Resignation", document_update: "Document update certification" };
+  var labels = { esign: "Electronic signature consent", bylaws: "Bylaws agreement", release: "Authorization and release", medicare: "Medicare acknowledgment", provider: "Provider attestation", questionnaire: "Health questionnaire", peer_review: "Peer review", hipaa: "HIPAA", background: "Background and exclusion checks", attachments: "Attachments certification", health_status: "Health status", privilege: "Privilege certification", job: "Job description acknowledgment", cme: "CME / CEU attestation", specimen: "Signature specimen", fluoro: "Fluoroscopy addendum", caqh: "CAQH", resignation: "Resignation", document_update: "Document update certification", nac_read: "Nevada ASC regulations", crna_supervision: "CRNA supervision", crna_guidelines: "CRNA practice guidelines" };
   return labels[id] || id;
 }
 function applicationType_(id) {
@@ -1763,7 +1810,7 @@ function cleanFirstAssist_(raw, role, type) {
 function cleanResignation_(raw, type) {
   if (type !== "resignation") return null;
   var resignation = raw || {};
-  return { effectiveDate: clip_(resignation.effectiveDate, 10), scope: resignation.scope || "", reason: clip_(resignation.reason, 2000), acknowledged: resignation.acknowledged === true };
+  return { effectiveDate: clip_(resignation.effectiveDate, 10), scope: resignation.scope || "", reason: clip_(resignation.reason, 2000), acknowledged: resignation.acknowledged === true, underInvestigation: resignation.underInvestigation || "" };
 }
 function assertOwnerOnly_(file, label) {
   var access = file.getSharingAccess();
