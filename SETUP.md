@@ -61,6 +61,12 @@ Each signed step is saved as `Last, First - Title (signed).pdf` in the applicant
 
 Resume emails are sent only when the draft has a first and last name and the address matches the email on the draft, the page has been open at least 5 seconds, and the honeypot is empty. Each address is limited to 8 emails an hour, and every address together is limited to 50 a day. Draft folders older than 30 days are removed by last-saved time. A submitted application is not removed.
 
+The accreditor in `SUMMIT_CONFIG.policy` is `AAAHC (Medicare deemed status)`. NPDB evidence is required before Medical Director review for an initial appointment and a reappointment. An administrator runs that query outside this portal and puts the response PDF link on the NPDB verification row. The portal does not submit the query. CRNA and first-assist staff category stays Allied health until the administrator decides otherwise. The bylaws line stays "Medical Staff Bylaws available from the administrator," with no URL.
+
+`TB_RISK_ASSESSMENT_DATE` and `TB_RISK_ASSESSMENT_SIGNER` may be set as Script Properties. The Medical Director review is refused until the verification rows and peer evaluations named in the compliance gate are complete. An administrator can override that gate with `override=yes` and `overrideReason`.
+
+New tracker columns include Appointment Start, Appointment End, Reappraisal Due, Staff Category, and Engagement. New sheets used by the workflow are Privilege Roster and Credentialing decisions for governing body minutes.
+
 Letter wording in `config.js` is marked `DRAFT WORDING FOR ADMIN REVIEW`. The generated letters use that body text and are not emailed to the applicant. The administrator receives a message with the file link when the delineation is final and when the appointment letter is fully signed.
 
 The parent folder and the spreadsheet must be private to the owner. `doPost` refuses to save if either is shared as Anyone, Anyone with the link, the domain, or with any other person.

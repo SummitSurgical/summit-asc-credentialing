@@ -90,7 +90,6 @@
 <script>
 "use strict";
 /* APPS_SCRIPT_URL is set in config.js. */
-const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PROGRESS_KEY = "summit-credentialing-progress";
 const IMAGE_EDGE = 2000;
@@ -113,7 +112,7 @@ function flags(){
   const addedFluoro = added.some(name => fluoroNames.indexOf(name) !== -1);
   const supervision = SUMMIT_CONFIG.physicianSupervision || {};
   const requested = S.applicationType === "change" ? added : S.privileges;
-  return { fluoro: S.applicationType === "change" ? false : requestedFluoro, addedPrivileges: added, addedFluoro: addedFluoro, sedation: requested.indexOf(supervision.sedation) >= 0 && S.applicationType !== "change", addedSedation: added.indexOf(supervision.sedation) >= 0 && S.applicationType === "change", fluoroPermit: requested.indexOf(supervision.fluoro) >= 0 && S.applicationType !== "change", addedFluoroPermit: added.indexOf(supervision.fluoro) >= 0 && S.applicationType === "change", specimenChanged: !!S.specimenChanged };
+  return { fluoro: S.applicationType === "change" ? false : requestedFluoro, addedPrivileges: added, addedFluoro: addedFluoro, sedation: requested.indexOf(supervision.sedation) >= 0 && S.applicationType !== "change", addedSedation: added.indexOf(supervision.sedation) >= 0 && S.applicationType === "change", fluoroPermit: requested.indexOf(supervision.fluoro) >= 0 && S.applicationType !== "change", addedFluoroPermit: added.indexOf(supervision.fluoro) >= 0 && S.applicationType === "change", specimenChanged: !!S.specimenChanged, uncertified: S.personal.cstCertified === "no" };
 }
 function req(){ return S.role && S.applicationType ? requirementsFor(S.role, S.applicationType, flags()) : null; }
 function steps(){
@@ -168,7 +167,7 @@ const RELEASE = docHtml("release");
 const MEDICARE = docHtml("medicare");
 const PROVIDER = docHtml("provider");
 const STAFF_PROVIDER = docHtml("provider_staff");
-function bylawsLink(){const real=/^https?:\/\//.test(BYLAWS_URL); return `<p><a href="${real?esc(BYLAWS_URL):"mailto:"+FACILITY+"?subject=Medical%20Staff%20Bylaws"}">Read the Medical Staff Bylaws</a>${real?"":" The bylaws address is not configured yet. Request a copy before you confirm that you have read them."}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
+function bylawsLink(){return `<p>${esc((SUMMIT_CONFIG.policy&&SUMMIT_CONFIG.policy.bylawsNotice)||"Medical Staff Bylaws available from the administrator")}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
 
 function renderStart(){
   const types = SUMMIT_CONFIG.applicationTypes.map(t => `<label class="choice"><input type="radio" name="applicationType" value="${t.id}" ${S.applicationType===t.id?"checked":""}> ${esc(t.label)}</label>`).join("");
@@ -194,6 +193,11 @@ function renderProfile(){
   if (r && r.schools && spec) extra += spec.schools.map(school => field("school-"+school.id, school.label, {required:true, bind:"schools."+school.id+".name"}) + field("year-"+school.id, school.label+" year finished", {required:true, bind:"schools."+school.id+".year"})).join("");
   const needsMal = r && r.documents.some(d => d.id==="malpractice" && d.mode==="required") && (S.applicationType==="initial" || S.applicationType==="reappointment");
   if (needsMal) extra += `<h3>Malpractice coverage</h3>` + field("malpracticeCarrier","Carrier",{required:true, bind:"personal.malpracticeCarrier"}) + field("malpracticePolicy","Policy number",{required:true, bind:"personal.malpracticePolicy"}) + field("malpracticeExp","Expiration",{required:true, type:"date", bind:"personal.malpracticeExp", min:todayISO()}) + field("malpracticePerOccurrence","Per-occurrence limit",{required:true, bind:"personal.malpracticePerOccurrence", hint:"At least 1000000."}) + field("malpracticeAggregate","Aggregate limit",{required:true, bind:"personal.malpracticeAggregate", hint:"At least 3000000."});
+  if (S.applicationType==="initial" || S.applicationType==="reappointment" || S.applicationType==="change") {
+    extra += `<div><label for="engagement">How you work at Summit</label><select id="engagement" data-bind="personal.engagement"><option value="">Select</option>${["employee","independent contractor","locum tenens","teleradiology"].map(v=>`<option ${S.personal.engagement===v?"selected":""}>${esc(v)}</option>`).join("")}</select></div>` + field("contractReference","Contract or agreement reference",{required:true, bind:"personal.contractReference", hint:"Enter None if there is no separate contract."});
+  }
+  if (spec && spec.id==="crna") extra += field("crnaRestrictions","Certificate limits on anesthesia",{required:true, bind:"personal.crnaRestrictions", hint:"Enter None if the certificate is not limited."}) + field("crnaProgramAccreditor","Nurse anesthesia program and accreditor",{required:true, bind:"personal.crnaProgramAccreditor"}) + field("crnaGraduationDate","Graduation date",{required:true, type:"date", bind:"personal.crnaGraduationDate"});
+  if (spec && spec.id==="surgical_tech") extra += field("stCeHours","Continuing education hours this year",{required:true, bind:"personal.stCeHours", hint:"At least 15."}) + `<label class="choice"><input id="cst-certified" type="checkbox" ${S.personal.cstCertified==="no"?"":"checked"}> I hold CST certification</label>`;
   if (S.applicationType==="reappointment") extra += `<label class="choice"><input id="specimen-changed" type="checkbox" ${S.specimenChanged?"checked":""}> My signature specimen has changed since my last appointment.</label>`;
   return shell("Applicant profile", "Use your legal name. Specialty comes from the role you selected.", `<div class="grid">${field("firstName","Legal first name",{required:true, bind:"personal.firstName"})}${field("middleName","Middle name",{bind:"personal.middleName"})}${field("lastName","Legal last name",{required:true, bind:"personal.lastName"})}${field("credentials","Credentials",{required:true, bind:"personal.credentials"})}${field("email","Email",{required:true, type:"email", bind:"personal.email"})}${field("phone","Phone",{required:true, type:"tel", bind:"personal.phone"})}${field("dob","Date of birth",{required:true, type:"date", bind:"personal.dob", max:shift(todayISO(),-216,0), hint:"Used for practitioner matching. This form does not collect a Social Security number."})}${field("otherNames","Other names",{bind:"personal.otherNames", hint:"Optional. Used on the NPDB worksheet if you enter any."})}<div><label for="gender">Sex, optional</label><select id="gender" data-bind="personal.gender"><option value="">Not provided</option>${["Female","Male","Nonbinary","Prefer not to answer"].map(g=>`<option ${S.personal.gender===g?"selected":""}>${g}</option>`).join("")}</select><p class="hint">Optional. Included on the NPDB worksheet only when you answer.</p></div>${extra}</div>`);
 }
@@ -332,7 +336,7 @@ function fileNames(id){
   }).join("");
 }
 function renderQuestions(){
-  const body = SUMMIT_CONFIG.healthQuestions.map(q => {
+  const body = questionsFor_(req()).map(q => {
     const state = S.questions[q.id] || {};
     return `<fieldset><legend>${esc(q.text)}</legend><label class="choice"><input type="radio" name="q-${q.id}" value="No" ${state.answer==="No"?"checked":""}> No</label><label class="choice"><input type="radio" name="q-${q.id}" value="Yes" ${state.answer==="Yes"?"checked":""}> Yes</label>${state.answer==="Yes"? field("exp-"+q.id,"Explanation",{type:"textarea", bind:"questions."+q.id+".explanation"}) + uploadBlock("question-"+q.id):""}</fieldset>`;
   }).join("");
@@ -343,7 +347,7 @@ function renderAgreements(){
   const earlier = {privilege:1, job:1, fluoro:1, health_status:1, questionnaire:1, specimen:1, caqh:1, resignation:1, document_update:1};
   const ids = r.signatures.filter(id => !earlier[id]);
   const blocks = {esign: signBlock("esign","Electronic signature consent", ESIGN), bylaws: signBlock("bylaws","Bylaws agreement", bylawsLink()), release: signBlock("release","Authorization, acknowledgement, and release", RELEASE), medicare: signBlock("medicare","Medicare acknowledgment", MEDICARE), provider: signBlock("provider","Provider attestation", role().licensee ? PROVIDER : STAFF_PROVIDER), peer_review: signBlock("peer_review","Peer review", docHtml("peer_review")), hipaa: signBlock("hipaa","Patient privacy", docHtml("hipaa")), background: signBlock("background","Background and exclusion checks", docHtml("background")), attachments: signBlock("attachments","Attachments certification", docHtml("attachments")), cme: signBlock("cme","CME / CEU attestation", field("cmeHours","Hours completed this cycle",{bind:"cmeHours", required:true})+docHtml("cme"))};
-  return shell("Agreements and signatures", "Each signature records your typed name, your drawing, and the time you sign.", ids.map(id => blocks[id] || "").join(""));
+  return shell("Agreements and signatures", "Each signature records your typed name, your drawing, and the time you sign.", ids.map(id => blocks[id] || signBlock(id, (SUMMIT_CONFIG.signedDocs[id]||{}).title || id, docHtml(id))).join(""));
 }
 function renderSpecimen(){
   const sig = S.signatures.specimen;
@@ -356,7 +360,7 @@ function renderCaqh(){
 function renderResign(){
   const spec = role();
   const list = spec && spec.privileges.length && S.resignation.scope==="specific" ? spec.privileges.map((name,i)=>`<label class="choice"><input type="checkbox" name="resign-priv" value="${i}" ${S.resignation.privileges.indexOf(name)>=0?"checked":""}> ${esc(name)}</label>`).join("") : "";
-  return shell("Resignation", "No documents are uploaded with a resignation.", `${field("effectiveDate","Effective date",{type:"date", required:true, bind:"resignation.effectiveDate", min:todayISO()})}<label class="choice"><input type="radio" name="scope" value="all" ${S.resignation.scope==="all"?"checked":""}> All privileges or duties of this role</label>${spec&&spec.privileges.length?`<label class="choice"><input type="radio" name="scope" value="specific" ${S.resignation.scope==="specific"?"checked":""}> Only the privileges I select</label>${list}`:""}${field("resign-reason","Reason, optional",{type:"textarea", bind:"resignation.reason"})}<label class="choice"><input id="resign-ack" type="checkbox" ${S.resignation.acknowledged?"checked":""}> I remain responsible for completing medical records and patient follow-up for cases I have already performed.</label>` + signBlock("resignation","Resignation", docHtml("resignation")));
+  return shell("Resignation", "No documents are uploaded with a resignation.", `${field("effectiveDate","Effective date",{type:"date", required:true, bind:"resignation.effectiveDate", min:todayISO()})}<label class="choice"><input type="radio" name="scope" value="all" ${S.resignation.scope==="all"?"checked":""}> All privileges or duties of this role</label>${spec&&spec.privileges.length?`<label class="choice"><input type="radio" name="scope" value="specific" ${S.resignation.scope==="specific"?"checked":""}> Only the privileges I select</label>${list}`:""}${field("resign-reason","Reason, optional",{type:"textarea", bind:"resignation.reason"})}<fieldset><legend>Are you currently under investigation by Summit, or has one been planned?</legend><label class="choice"><input type="radio" name="under-investigation" value="No" ${S.resignation.underInvestigation==="No"?"checked":""}> No</label><label class="choice"><input type="radio" name="under-investigation" value="Yes" ${S.resignation.underInvestigation==="Yes"?"checked":""}> Yes</label></fieldset><label class="choice"><input id="resign-ack" type="checkbox" ${S.resignation.acknowledged?"checked":""}> I remain responsible for completing medical records and patient follow-up for cases I have already performed.</label>` + signBlock("resignation","Resignation", docHtml("resignation")));
 }
 function renderReview(){
   const spec = role();
@@ -423,6 +427,7 @@ function tbErrors(errs){
     if (!readyFiles("imm-tb").length || !state.date || state.date < earliest || state.date > todayISO()) errs.push({message:"Upload an IGRA or TST dated within the past 12 months."});
     if (state.result!=="Negative" && state.result!=="Positive") errs.push({message:"Enter the TB test result."});
     if (state.testType==="tst" && !/^\d{1,2}$/.test(String(state.induration||""))) errs.push({message:"Enter the TST induration in millimeters."});
+    if (state.testType==="tst" && state.twoStepComplete!=="yes" && state.twoStepComplete!=="no") errs.push({message:"Say whether the two-step skin test is complete."});
   }
   if (S.applicationType==="initial" && baseline==="prior") {
     if (!state.positiveDate || state.positiveDate > todayISO()) errs.push({message:"Enter the date of the positive TB test."});
@@ -476,6 +481,16 @@ function validate(id){
     }
     if (role() && role().npiRequired && (S.applicationType==="initial" || S.applicationType==="reappointment" || S.applicationType==="change") && !npiOk(S.personal.npi)) errs.push({message:"Enter a valid 10-digit NPI."});
     if (S.applicationType==="initial" && !String(S.personal.gaps||"").trim()) errs.push({message:"Describe any gap longer than 6 months, or enter None."});
+    if (S.applicationType==="initial" || S.applicationType==="reappointment" || S.applicationType==="change") {
+      if (["employee","independent contractor","locum tenens","teleradiology"].indexOf(S.personal.engagement)<0) errs.push({message:"Choose how you work at Summit."});
+      if (!String(S.personal.contractReference||"").trim()) errs.push({message:"Enter the contract or agreement reference, or None."});
+    }
+    if (role() && role().id==="crna" && (S.applicationType==="initial" || S.applicationType==="reappointment" || S.applicationType==="change")) {
+      if (!String(S.personal.crnaRestrictions||"").trim()) errs.push({message:"Enter the anesthesia types your certificate limits you to, or None."});
+      if (!String(S.personal.crnaProgramAccreditor||"").trim()) errs.push({message:"Enter the nurse anesthesia program and its accrediting body."});
+      if (!S.personal.crnaGraduationDate) errs.push({message:"Enter the nurse anesthesia program graduation date."});
+    }
+    if (role() && role().id==="surgical_tech" && (S.applicationType==="initial" || S.applicationType==="reappointment") && !(Number(S.personal.stCeHours)>=15)) errs.push({message:"Enter at least 15 continuing education hours for the year."});
     if (S.applicationType==="reappointment" && !String(S.changesSince||"").trim()) errs.push({message:"Describe changes since the last appointment, or enter None."});
     if (r && r.providerOnFile) {
       if (!String(S.currentProviderName||"").trim()) errs.push({message:"Enter the provider name currently on file at Summit."});
@@ -535,11 +550,11 @@ function validate(id){
     if(S.applicationType==="document_update" && !r.documents.some(doc=>S.docMeta[doc.id]&&S.docMeta[doc.id].selected && readyFiles(doc.id).length)) errs.push({message:"Update at least one document."});
     if(S.applicationType==="document_update" && !S.signatures.document_update) errs.push({message:"Sign the document update certification."});
   }
-  if (id==="questionnaire") { if(SUMMIT_CONFIG.healthQuestions.some(q=>!(S.questions[q.id]&&S.questions[q.id].answer))) errs.push({message:"Answer every health question."}); if(!S.signatures.questionnaire) errs.push({message:"Sign the health questionnaire."}); }
+  if (id==="questionnaire") { if(questionsFor_(r).some(q=>!(S.questions[q.id]&&S.questions[q.id].answer))) errs.push({message:"Answer every health question."}); if(!S.signatures.questionnaire) errs.push({message:"Sign the health questionnaire."}); }
   if (id==="agreements") { const earlier={privilege:1,job:1,fluoro:1,health_status:1,questionnaire:1,specimen:1,caqh:1,resignation:1,document_update:1}; r.signatures.filter(sig=>!earlier[sig]).forEach(sig=>{ if(!S.signatures[sig]) errs.push({message:"Sign "+sig+"."}); }); if((S.applicationType==="initial"||S.applicationType==="reappointment") && !S.bylawsRead) errs.push({message:"Confirm that you have read the bylaws."}); }
   if (id==="specimen" && !S.signatures.specimen) errs.push({message:"Sign the specimen."});
   if (id==="caqh" && (!S.caqh.number || !S.caqh.attestDate || !S.signatures.caqh || !readyFiles("caqh").length)) errs.push({message:"Complete CAQH."});
-  if (id==="resign" && (!S.resignation.acknowledged || !S.signatures.resignation || !S.resignation.effectiveDate)) errs.push({message:"Complete the resignation and sign it."});
+  if (id==="resign" && (!S.resignation.acknowledged || !S.signatures.resignation || !S.resignation.effectiveDate || (S.resignation.underInvestigation!=="Yes" && S.resignation.underInvestigation!=="No"))) errs.push({message:"Complete the resignation and sign it."});
   return errs;
 }
 function next(){
@@ -876,6 +891,8 @@ document.addEventListener("change", e => {
   if (el.id==="fluoro-exclusions") S.fluoroExclusions=el.checked;
   if (el.id==="resign-ack") S.resignation.acknowledged=el.checked;
   if (el.name==="scope") { S.resignation.scope=el.value; render(); }
+  if (el.name==="under-investigation") S.resignation.underInvestigation=el.value;
+  if (el.id==="cst-certified") { S.personal.cstCertified = el.checked ? "yes" : "no"; render(); return; }
   if (el.name==="resign-priv") { const name=role().privileges[Number(el.value)]; if(el.checked) S.resignation.privileges.push(name); else S.resignation.privileges=S.resignation.privileges.filter(x=>x!==name); }
   if (el.name==="fluoro-view") { S.fluoroViews=S.fluoroViews||[]; if(el.checked) S.fluoroViews.push(el.value); else S.fluoroViews=S.fluoroViews.filter(x=>x!==el.value); }
   if (el.name==="fluoro-proc") { S.fluoroProcs=S.fluoroProcs||[]; if(el.checked) S.fluoroProcs.push(el.value); else S.fluoroProcs=S.fluoroProcs.filter(x=>x!==el.value); }
@@ -1048,7 +1065,7 @@ function reviewHtml(data){
       ? ["approve","deny"]
       : ["approve","deny","conditions"];
     const inputs = data.status === "signed" ? esc(current || "") : choices.map(choice => `<label class="choice"><input type="radio" name="d-${esc(line.name)}" data-decision="${esc(line.name)}" value="${choice}" ${current===choice?"checked":""}> ${choice === "conditions" ? "Approve with conditions" : choice.charAt(0).toUpperCase()+choice.slice(1)}</label>`).join("");
-    const extra = data.stage === "md" && data.status !== "signed" ? `<textarea data-conditions="${esc(line.name)}" placeholder="Conditions, if any"></textarea><textarea data-comment="${esc(line.name)}" placeholder="Comment"></textarea>` : "";
+    const extra = data.stage === "md" && data.status !== "signed" ? `<textarea data-conditions="${esc(line.name)}" placeholder="Conditions, if any"></textarea><textarea data-comment="${esc(line.name)}" placeholder="Comment"></textarea>` : (data.stage === "gb" && data.status !== "signed" ? `<textarea data-rationale="${esc(line.name)}" placeholder="Required only if this differs from the Medical Director"></textarea>` : "");
     return header + `<tr><td>${esc(line.name)}${line.note?`<p class="hint">${esc(line.note)}</p>`:""}</td><td>${esc(line.requested)}</td><td>${inputs}${extra}</td><td>${data.stage==="gb"?esc(line.mdDecision||""):""}</td></tr>`;
   }).join("");
   const grants = data.showTemporary ? (data.lines||[]).filter(line => line.mustDecide).map(line => `<label class="choice"><input type="checkbox" data-grant="${esc(line.name)}" checked> Grant temporarily: ${esc(line.name)}</label>`).join("") : "";
@@ -1057,7 +1074,10 @@ function reviewHtml(data){
   const letter = data.letter ? `<h3>${esc(data.letter.title)}</h3>${(data.letter.paragraphs||[]).map(p=>`<p>${esc(p)}</p>`).join("")}` : "";
   const files = (data.files||[]).map(file => `<p><button class="btn" type="button" data-review-file="${esc(file.id)}">${esc(file.name)}</button></p>`).join("");
   const locked = data.status === "signed";
-  return `<div class="card"><h2>${esc(data.roleLabel)} review</h2><p>${esc(data.applicant)}${data.credentials?", "+esc(data.credentials):""}</p><p>${esc(data.specialty)} · ${esc(data.applicationType)} · ${esc(data.reference)}</p><p class="hint">This link expires ${esc(data.expires||"")}. ${data.nameHint?"Name on file: "+esc(data.nameHint)+". ":""}Type the name you are signing with.</p>${files?`<h3>Applicant files</h3>${files}`:""}${letter}<table class="review-table"><thead><tr><th>Privilege</th><th>Requested</th><th>Your decision</th><th>${data.stage==="gb"?"Medical Director":""}</th></tr></thead><tbody>${table}</tbody></table>${dates}${term}<h3>Signature</h3><label>Typed name <input id="review-name" value=""></label>${locked?`<p class="ok">This step is already signed.</p>`:`${padHtml("review")}<label class="choice"><input id="review-attest" type="checkbox"> I confirm these decisions and this signature are mine.</label><p><button class="btn primary" type="button" id="review-submit">Sign and submit</button></p><div id="review-errors" class="error" hidden></div>`}</div>`;
+  const mdFields = data.stage === "md" && !locked ? `<h3>Recommendation</h3><label>Recommendation <input id="md-recommendation"></label><label>Reason <textarea id="md-rationale"></textarea></label>` : "";
+  const gbFields = data.stage === "gb" && !locked ? `<h3>Governing body authority</h3><label>Authority <select id="gb-authority"><option value="">Select</option><option value="delegation">Acting under the Governing Body's written delegation</option><option value="meeting">Acting on the Governing Body's action at its meeting</option></select></label><label>Date <input id="authority-date" type="date"></label><label>Minutes reference, optional <input id="minutes-reference"></label>` : "";
+  const conflict = locked ? "" : `<label class="choice"><input id="conflict-check" type="checkbox"> I have no financial or personal relationship with this applicant that would affect my review.</label><label>Your email <input id="reviewer-email" type="email"></label>`;
+  return `<div class="card"><h2>${esc(data.roleLabel)} review</h2><p>${esc(data.applicant)}${data.credentials?", "+esc(data.credentials):""}</p><p>${esc(data.specialty)} · ${esc(data.applicationType)} · ${esc(data.reference)}</p><p class="hint">This link expires ${esc(data.expires||"")}. ${data.nameHint?"Name on file: "+esc(data.nameHint)+". ":""}Type the name you are signing with.</p>${files?`<h3>Applicant files</h3>${files}`:""}${letter}<table class="review-table"><thead><tr><th>Privilege</th><th>Requested</th><th>Your decision</th><th>${data.stage==="gb"?"Medical Director":""}</th></tr></thead><tbody>${table}</tbody></table>${dates}${term}${mdFields}${gbFields}${conflict}<h3>Signature</h3><label>Typed name <input id="review-name" value=""></label>${locked?`<p class="ok">This step is already signed.</p>`:`${padHtml("review")}<label class="choice"><input id="review-attest" type="checkbox"> I confirm these decisions and this signature are mine.</label><p><button class="btn primary" type="button" id="review-submit">Sign and submit</button></p><div id="review-errors" class="error" hidden></div>`}</div>`;
 }
 async function loadReview(token){
   const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
@@ -1082,7 +1102,7 @@ async function loadReview(token){
   submit.addEventListener("click", async () => {
     const decisions = {};
     document.querySelectorAll("[data-decision]:checked").forEach(input => {
-      decisions[input.dataset.decision] = { decision: input.value, conditions: (document.querySelector('[data-conditions="'+input.dataset.decision+'"]')||{}).value || "", comment: (document.querySelector('[data-comment="'+input.dataset.decision+'"]')||{}).value || "" };
+      decisions[input.dataset.decision] = { decision: input.value, conditions: (document.querySelector('[data-conditions="'+input.dataset.decision+'"]')||{}).value || "", comment: (document.querySelector('[data-comment="'+input.dataset.decision+'"]')||{}).value || "", rationale: (document.querySelector('[data-rationale="'+input.dataset.decision+'"]')||{}).value || "" };
     });
     const pad = document.getElementById("pad-review");
     const result = await postJson({
@@ -1091,6 +1111,13 @@ async function loadReview(token){
       effective: (document.getElementById("temp-effective")||{}).value || "", tempEnd: (document.getElementById("temp-end")||{}).value || "",
       appointmentEnd: (document.getElementById("appointment-end")||{}).value || "",
       tempGrants: Object.fromEntries(Array.from(document.querySelectorAll("[data-grant]")).map(input => [input.dataset.grant, input.checked])),
+      conflictCheck: !!(document.getElementById("conflict-check")||{}).checked,
+      reviewerEmail: (document.getElementById("reviewer-email")||{}).value || "",
+      mdRecommendation: (document.getElementById("md-recommendation")||{}).value || "",
+      mdRationale: (document.getElementById("md-rationale")||{}).value || "",
+      governingBodyAuthority: (document.getElementById("gb-authority")||{}).value || "",
+      authorityDate: (document.getElementById("authority-date")||{}).value || "",
+      minutesReference: (document.getElementById("minutes-reference")||{}).value || "",
       userAgent: navigator.userAgent
     });
     const box = document.getElementById("review-errors");

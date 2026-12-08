@@ -14,7 +14,7 @@ const context = {
   }
 };
 vm.createContext(context);
-["Config.gs", "Code.gs", "Reviews.gs", "Packet.gs"].forEach((name) => {
+["Config.gs", "Code.gs", "Compliance.gs", "Reviews.gs", "Packet.gs"].forEach((name) => {
   vm.runInContext(fs.readFileSync(new URL("../apps-script/" + name, import.meta.url), "utf8"), context, { filename: name });
 });
 
@@ -54,7 +54,7 @@ const html = context.privilegeFormHtml_(context.privilegeFormModel_(value, { dat
 assert(html.indexOf("size:letter landscape") !== -1, "landscape page");
 assert(html.indexOf("table-header-group") !== -1, "repeating header");
 
-const mdBody = { attested: true, signedBy: "Casey Quinn", drawing: "data:image/png;base64,AAAA", decisions: {} };
+const mdBody = { attested: true, signedBy: "Casey Quinn", drawing: "data:image/png;base64,AAAA", decisions: {}, conflictCheck: true, reviewerEmail: "director@example.com", applicantEmail: "alex@example.com", mdRecommendation: "Recommend approval", mdRationale: "Training and current practice support the request." };
 lines.filter((line) => line.mustDecide).forEach((line) => { mdBody.decisions[line.name] = { decision: "approve" }; });
 mdBody.needsTempDates = true;
 mdBody.effective = "2026-12-08";
@@ -62,7 +62,7 @@ mdBody.tempEnd = "2027-03-08";
 assert(context.validateReviewSubmission_("md", lines, mdBody).length === 0, "complete MD decisions");
 delete mdBody.decisions[lines.find((line) => line.mustDecide).name];
 assert(context.validateReviewSubmission_("md", lines, mdBody).length > 0, "MD must decide every requested line");
-const gbBody = { attested: true, signedBy: "Jordan Blake", drawing: "data:image/png;base64,AAAA", decisions: {}, needsAppointmentEnd: true, appointmentEnd: "2028-12-08" };
+const gbBody = { attested: true, signedBy: "Jordan Blake", drawing: "data:image/png;base64,AAAA", decisions: {}, needsAppointmentEnd: true, appointmentEnd: "2028-12-08", conflictCheck: true, reviewerEmail: "chair@example.com", applicantEmail: "alex@example.com", governingBodyAuthority: "delegation", authorityDate: "2026-12-01" };
 lines.filter((line) => line.mustDecide).forEach((line) => { gbBody.decisions[line.name] = { decision: "deny" }; });
 assert(context.validateReviewSubmission_("gb", lines, gbBody).length === 0, "GB deny is a decision");
 const approved = context.approvedForLetter_(lines, { "History and Physical Procedural": { decision: "conditions", conditions: "Proctor first five cases" } }, { "History and Physical Procedural": { decision: "approve" } });
@@ -98,8 +98,8 @@ assert(toc[0].page === 1 && toc[1].page === 3, "TOC pages " + JSON.stringify(toc
 assert(context.classifyCredentialFile_("photo.HEIC") !== "skip", "unconverted files stay in the plan");
 
 const temp = context.letterHtml_(context.letterModel_(value, "temporary", dates, [{ name: "History and Physical Procedural", status: "Granted", conditions: "" }], null, null));
-assert(temp.indexOf("Temporary Privileges") !== -1 && temp.indexOf("2027-03-08") !== -1 && temp.indexOf("not to exceed 90 days") !== -1, "temporary letter dates");
-assert(temp.indexOf("Medical Director (recommendation)") !== -1 && temp.indexOf("Chair, Governing Body (approval)") !== -1, "letter signature labels");
+assert(temp.indexOf("Temporary Privileges") !== -1 && temp.indexOf("2027-03-08") !== -1 && temp.indexOf("not an appointment to the medical staff") !== -1, "temporary letter dates");
+assert(temp.indexOf("Medical Director (recommendation)") !== -1 && temp.indexOf("principal of the licensee, acting under written delegation") !== -1, "letter signature labels");
 assert(context.SUMMIT_CONFIG.letterTemplates.initial.paragraphs[0].indexOf("at least every 24 months") !== -1, "initial letter wording");
 assert(context.SUMMIT_CONFIG.letterTemplates.reappointment.paragraphs[0].indexOf("reappoints") !== -1 && context.SUMMIT_CONFIG.letterTemplates.reappointment.paragraphs[0].indexOf("following reappraisal of current competence, peer evaluation, and updated verification") !== -1, "reappointment letter wording");
 
