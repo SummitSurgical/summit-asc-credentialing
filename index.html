@@ -60,6 +60,9 @@
   .file-row{margin:8px 0}
   .file-row progress{display:block;width:100%;height:10px;margin-top:6px;accent-color:var(--action)}
   .file-error{color:#8a3b2c;font-size:.92rem;margin:6px 0}
+  .review-table{width:100%;border-collapse:collapse;font-size:.9rem}
+  .review-table th,.review-table td{border:1px solid var(--rule);padding:8px;vertical-align:top}
+  .section-row td{background:var(--peach-light);font-weight:650}
   .notice{margin:0 0 12px}
   .confirm{text-align:center;padding:40px 28px}
   .confirm .ref-label{margin:18px 0 0;color:var(--muted);letter-spacing:.08em;font-size:.78rem;text-transform:uppercase}
@@ -99,7 +102,7 @@ const S = { step:0, applicationType:"", role:"", personal:{}, schools:{}, privil
   currentProviderName:"", currentProviderEmail:"", changesSince:"", reason:"", specimenChanged:false, bylawsRead:false,
   privacyAcceptedAt:"", docFiles:{}, docMeta:{}, imm:{}, references:[], questions:{}, signatures:{},
   caqh:{number:"", attestDate:""}, drafts:{}, honeypot:"", errors:[], result:null, reminderReference:"", clientId:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
-  restoredBanner:false, laterNote:"", submitting:false, savingLater:false, hydrated:false, restoring:false };
+  restoredBanner:false, laterNote:"", submitting:false, savingLater:false, hydrated:false, restoring:false, openedAt:Date.now(), npiNote:"" };
 function esc(v){return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function role(){return SUMMIT_CONFIG.roles[S.role] || null;}
 function flags(){
@@ -159,12 +162,13 @@ function signBlock(id, heading, text){
   if (sig) return `<section><h3>${esc(heading)}</h3>${text}<p class="ok">Signed by <strong>${esc(sig.signedBy)}</strong> at <time datetime="${esc(sig.signedAt)}">${esc(sig.signedAt)}</time>. A copy of the drawing is kept with the application. The server records that the applicant IP address is not available from this web app.</p><p><button class="btn" type="button" data-action="clear-sig" data-id="${id}">Sign again</button></p></section>`;
   return `<section><h3>${esc(heading)}</h3>${text}<label for="name-${id}">Type your full legal name</label><input id="name-${id}" data-bind="drafts.${id}" value="${esc(S.drafts[id]||"")}" autocomplete="name">${padHtml(id)}<p><button class="btn primary" type="button" data-action="sign" data-id="${id}">Sign ${esc(heading)}</button></p></section>`;
 }
-const ESIGN = "<p>I agree to sign electronically under the ESIGN Act, 15 U.S.C. § 7001 and following, and Nevada's Uniform Electronic Transactions Act, NRS Chapter 719. Typing my name and drawing my signature is my signature. The time is recorded when I sign. I can ask for a paper application at "+FACILITY+" before I submit. I can print the confirmation page.</p>";
-const RELEASE = "<p>I authorize Summit Surgical Center to obtain and review information about my education, training, licensure, competence, ethics, malpractice coverage, claims, and disciplinary history, and I consent to interviews for that purpose. A photocopy or electronic copy of this authorization is as valid as the original. I agree to abide by Summit's bylaws, rules, and policies. I understand that an initial applicant has no right to a hearing or appeal if credentials are denied because the application is incomplete. I will report a change in license, privileges, coverage, or an investigation within the time the bylaws require.</p>";
-const MEDICARE = "<p>I acknowledge that Medicare payment to providers is conditioned on claims and the documentation supporting them being accurate, and that falsifying information related to Medicare can result in federal fines and imprisonment.</p>";
-const PROVIDER = "<p>I hold an unrestricted Nevada license for this role. I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to practice safely. I will notify Summit in writing within 10 business days of any change to these statements.</p>";
-const STAFF_PROVIDER = "<p>I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to do this work safely. I will notify Summit in writing within 10 business days of any change to these statements.</p>";
-function bylawsLink(){const real=/^https?:\/\//.test(BYLAWS_URL); return `<p><a href="${real?esc(BYLAWS_URL):"mailto:"+FACILITY+"?subject=Medical%20Staff%20Bylaws"}">Read the Medical Staff Bylaws</a>${real?"":" The bylaws address is not configured yet. Request a copy before you confirm that you have read them."}</p><label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
+function docHtml(id){ const doc = SUMMIT_CONFIG.signedDocs[id] || {paragraphs:[]}; return (doc.paragraphs||[]).map(p => `<p>${esc(p)}</p>`).join(""); }
+const ESIGN = docHtml("esign");
+const RELEASE = docHtml("release");
+const MEDICARE = docHtml("medicare");
+const PROVIDER = docHtml("provider");
+const STAFF_PROVIDER = docHtml("provider_staff");
+function bylawsLink(){const real=/^https?:\/\//.test(BYLAWS_URL); return `<p><a href="${real?esc(BYLAWS_URL):"mailto:"+FACILITY+"?subject=Medical%20Staff%20Bylaws"}">Read the Medical Staff Bylaws</a>${real?"":" The bylaws address is not configured yet. Request a copy before you confirm that you have read them."}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
 
 function renderStart(){
   const types = SUMMIT_CONFIG.applicationTypes.map(t => `<label class="choice"><input type="radio" name="applicationType" value="${t.id}" ${S.applicationType===t.id?"checked":""}> ${esc(t.label)}</label>`).join("");
@@ -183,7 +187,7 @@ function renderProfile(){
   let extra = "";
   if (r && r.providerOnFile) extra += field("currentProviderName","Name currently on file at Summit",{required:true, bind:"currentProviderName"}) + field("currentProviderEmail","Email currently on file at Summit",{required:true, bind:"currentProviderEmail", type:"email"});
   if (r && (S.applicationType==="initial" || S.applicationType==="reappointment")) extra += field("address","Mailing address",{required:true, full:true, bind:"personal.address"}) + field("city","City",{required:true, bind:"personal.city"}) + `<div><label for="state">State</label><select id="state" data-bind="personal.state">${["<option value=''>Select</option>"].concat(Object.keys({NV:1,CA:1,AZ:1,UT:1,AL:1,AK:1,AR:1,CO:1,CT:1,DE:1,DC:1,FL:1,GA:1,HI:1,ID:1,IL:1,IN:1,IA:1,KS:1,KY:1,LA:1,ME:1,MD:1,MA:1,MI:1,MN:1,MS:1,MO:1,MT:1,NE:1,NH:1,NJ:1,NM:1,NY:1,NC:1,ND:1,OH:1,OK:1,OR:1,PA:1,RI:1,SC:1,SD:1,TN:1,TX:1,VT:1,VA:1,WA:1,WV:1,WI:1,WY:1}).map(code=>`<option ${S.personal.state===code?"selected":""}>${code}</option>`)).join("")}</select></div>` + field("zip","ZIP code",{required:true, bind:"personal.zip"});
-  if (spec && spec.npiRequired) extra += field("npi","NPI",{required:true, bind:"personal.npi", hint:"10-digit National Provider Identifier."});
+  if (spec && spec.npiRequired) extra += field("npi","NPI",{required:true, bind:"personal.npi", hint:"10-digit National Provider Identifier."}) + `<p id="npi-note" class="hint" role="status">${esc(S.npiNote||"")}</p>`;
   if (S.applicationType==="initial") extra += field("gaps","Gaps longer than 6 months",{required:true, type:"textarea", full:true, bind:"personal.gaps", hint:"Describe any gap longer than 6 months in the past five years, or enter None."});
   if (r && r.changesSince) extra += field("changesSince","Changes since last appointment",{required:true, type:"textarea", full:true, bind:"changesSince"});
   if (r && r.emergency) extra += `<h3>Emergency contact</h3>` + field("emergencyName","Emergency contact name",{required:true, bind:"personal.emergencyName"}) + field("emergencyRelationship","Relationship",{required:true, bind:"personal.emergencyRelationship"}) + field("emergencyPhone","Emergency phone",{required:true, bind:"personal.emergencyPhone", type:"tel"});
@@ -230,18 +234,20 @@ function renderPrivileges(){
     table = privilegeTable(spec, "request");
   }
   const other = field("otherProcedures","Other procedures, please list",{type:"textarea", full:true, bind:"otherProcedures"});
-  const cert = signBlock("privilege","Privilege certification","<p>I certify that I have the training and current competence for each privilege I requested, and that I will practice within the privileges Summit grants.</p>");
+  const cert = signBlock("privilege","Privilege certification", docHtml("privilege"));
   return shell(privilegeHeading(), r.privilegeMode==="add-remove" ? "Mark each privilege to add, remove, or leave unchanged." : "Request only privileges you can support. The Medical Director and Governing Body columns are for Summit after you submit.", table + other + (r.reason==="required" ? field("reason","Reason for the change",{required:true, type:"textarea", bind:"reason"}) : "") + cert);
 }
-function renderJob(){return shell("Job description", "This role does not use a privilege form.", `<p>I have reviewed the job description for this role and I agree to work within it.</p>` + uploadBlock("job_description") + signBlock("job","Job description acknowledgment","<p>My signature acknowledges the scope of this role.</p>"));}
+function renderJob(){return shell("Job description", "This role does not use a privilege form.", docHtml("job") + uploadBlock("job_description") + signBlock("job","Job description acknowledgment", ""));}
 function renderFluoro(){
   const views = SUMMIT_CONFIG.fluoroViews.map(v=>`<label class="choice"><input type="checkbox" name="fluoro-view" value="${esc(v)}" ${(S.fluoroViews||[]).indexOf(v)>=0?"checked":""}> ${esc(v)}</label>`).join("");
   const procs = SUMMIT_CONFIG.fluoroProcedures.map(v=>`<label class="choice"><input type="checkbox" name="fluoro-proc" value="${esc(v)}" ${(S.fluoroProcs||[]).indexOf(v)>=0?"checked":""}> ${esc(v)}</label>`).join("");
-  return shell("Fluoroscopy addendum", "For a provider who is not the fluoroscopy operator.", `<h3>Views</h3>${views}<h3>Procedures</h3>${procs}<label class="choice"><input id="fluoro-exclusions" type="checkbox" ${S.fluoroExclusions?"checked":""}> I acknowledge that I will not operate the C-arm, change its settings, or perform diagnostic imaging.</label>` + signBlock("fluoro","Fluoroscopy acknowledgment","<p>I request only the views and procedures checked above.</p>"));
+  const ack = (SUMMIT_CONFIG.signedDocs.fluoro.paragraphs || []);
+  return shell("Fluoroscopy addendum", "For a provider who is not the fluoroscopy operator.", `<h3>Views</h3>${views}<h3>Procedures</h3>${procs}<label class="choice"><input id="fluoro-exclusions" type="checkbox" ${S.fluoroExclusions?"checked":""}> ${esc(ack[0]||"")}</label><p>${esc(ack[1]||"")}</p>` + signBlock("fluoro","Fluoroscopy acknowledgment", ""));
 }
 function fluDeclineIntro(){
   const state = S.imm.flu || {};
-  return `<section aria-labelledby="flu-edu-title"><h3 id="flu-edu-title">Influenza vaccine education</h3><p>Influenza vaccination protects patients and staff and reduces transmission in the surgery center. Common side effects are mild, such as soreness, a low fever, or fatigue. Serious reactions are uncommon.</p><p><a href="https://www.cdc.gov/vaccines/hcp/current-vis/flu.html">CDC Influenza Vaccine Information Statement</a></p><label class="choice"><input id="flu-edu" type="checkbox" ${state.educated?"checked":""}> I received education on the benefits and risks of the influenza vaccine</label><label class="choice"><input id="flu-asked" type="checkbox" ${state.questionsAnswered?"checked":""}> I had the opportunity to ask questions and have them answered</label><label class="choice"><input id="flu-mask" type="checkbox" ${state.mask?"checked":""}> I understand a mask may be required during influenza season while I am unvaccinated</label><div><label for="flu-reason">Reason for declining</label><select id="flu-reason" data-bind="imm.flu.reason"><option value="">Select a reason</option>${["medical contraindication","religious","personal","other"].map(reason=>`<option ${state.reason===reason?"selected":""} value="${esc(reason)}">${esc(reason)}</option>`).join("")}</select></div>${field("flu-reason-text","Describe the reason",{required:true, type:"textarea", bind:"imm.flu.reasonText"})}${field("flu-questions","Questions for Summit",{type:"textarea", bind:"imm.flu.questionsForSummit", hint:"Optional. Included in the notice to the credentialing office."})}</section>`;
+  const lines = SUMMIT_CONFIG.signedDocs.flu.paragraphs;
+  return `<section aria-labelledby="flu-edu-title"><h3 id="flu-edu-title">Influenza vaccine education</h3><p>${esc(lines[0])}</p><p><a href="https://www.cdc.gov/vaccines/hcp/current-vis/flu.html">CDC Influenza Vaccine Information Statement</a></p><label class="choice"><input id="flu-edu" type="checkbox" ${state.educated?"checked":""}> ${esc(lines[1])}</label><label class="choice"><input id="flu-asked" type="checkbox" ${state.questionsAnswered?"checked":""}> ${esc(lines[2])}</label><label class="choice"><input id="flu-mask" type="checkbox" ${state.mask?"checked":""}> ${esc(lines[3])}</label><div><label for="flu-reason">Reason for declining</label><select id="flu-reason" data-bind="imm.flu.reason"><option value="">Select a reason</option>${["medical contraindication","religious","personal","other"].map(reason=>`<option ${state.reason===reason?"selected":""} value="${esc(reason)}">${esc(reason)}</option>`).join("")}</select></div>${field("flu-reason-text","Describe the reason",{required:true, type:"textarea", bind:"imm.flu.reasonText"})}${field("flu-questions","Questions for Summit",{type:"textarea", bind:"imm.flu.questionsForSummit", hint:"Optional. Included in the notice to the credentialing office."})}</section>`;
 }
 function renderImmunizations(){
   const ids = req().immunizations;
@@ -250,7 +256,7 @@ function renderImmunizations(){
     const choice = imm.declinable ? (state.choice || "") : "upload";
     let radios = imm.declinable ? `<label class="choice"><input type="radio" name="imm-${imm.id}" value="upload" ${choice==="upload"?"checked":""}> I am uploading a ${esc(imm.label)} record</label><label class="choice"><input type="radio" name="imm-${imm.id}" value="decline" ${choice==="decline"?"checked":""}> I am declining ${esc(imm.label)}</label>` : `<p>${esc(imm.hint)}</p>`;
     let body = "";
-    if (choice==="decline") body = (imm.id==="flu" ? fluDeclineIntro() : `<p>I decline ${esc(imm.label)}. I understand the risk of declining it and that I may later accept vaccination.</p>`) + signBlock("imm-"+imm.id, imm.label+" declination", imm.id==="flu" ? "<p>This declination is only for the current flu season.</p>" : `<p>I decline ${esc(imm.label)}.</p>`);
+    if (choice==="decline") body = (imm.id==="flu" ? fluDeclineIntro() : docHtml("decline")) + signBlock("imm-"+imm.id, imm.label+" declination", imm.id==="flu" ? `<p>${esc(SUMMIT_CONFIG.signedDocs.flu.paragraphs[4])}</p>` : "");
     else if (choice==="upload" || !imm.declinable) {
       const season = imm.id==="flu" ? fluSeasonInfo_(todayISO()) : null;
       body = (imm.needsDate ? field("date-"+imm.id, imm.dateLabel||"Date", {type:"date", bind:"imm."+imm.id+".date", min: season ? season.minDate : shift(todayISO(),-12,0), max: season ? season.maxDate : todayISO()}) : "") + uploadBlock("imm-"+imm.id);
@@ -258,7 +264,7 @@ function renderImmunizations(){
     return `<section><h3>${esc(imm.label)}</h3><p class="hint">${esc(imm.hint||"")}</p>${radios}${body}<p class="hint">${fileNames("imm-"+imm.id)}</p></section>`;
   }).join("");
   const tb = ids.indexOf("tb")===-1 ? "" : renderTb();
-  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis screening follows the initial test or the annual questionnaire.", cards + tb + signBlock("health_status","Health status attestation","<p>I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice.</p>"));
+  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis screening follows the initial test or the annual questionnaire.", cards + tb + signBlock("health_status","Health status attestation", docHtml("health_status")));
 }
 function ynRows(items, answers, prefix, start){
   return items.map((text, i) => {
@@ -294,7 +300,7 @@ function renderDocuments(){
     const guidance = r.referenceSpecialty ? `<p>Peer references should be in the same specialty and have worked with you within the last 2 years.</p>` : "";
     refs = `<h3>Peer or professional references with current contact information (letters optional)</h3>${guidance}` + S.references.map((ref,i)=>`<fieldset><legend>Reference ${i+1}</legend><div class="grid">${field("ref-"+i+"-name","Full name",{required:true, bind:"references."+i+".name"})}${field("ref-"+i+"-credentials","Title or credentials",{required:true, bind:"references."+i+".credentials"})}${r.referenceSpecialty?field("ref-"+i+"-specialty","Specialty",{required:true, bind:"references."+i+".specialty"}):""}${field("ref-"+i+"-organization","Organization",{required:true, bind:"references."+i+".organization"})}${field("ref-"+i+"-relationship","Relationship to applicant",{required:true, bind:"references."+i+".relationship"})}${field("ref-"+i+"-years","Years known or dates worked together",{required:true, bind:"references."+i+".yearsKnown"})}${field("ref-"+i+"-phone","Phone",{required:true, bind:"references."+i+".phone"})}${field("ref-"+i+"-email","Email",{required:true, type:"email", bind:"references."+i+".email"})}${field("ref-"+i+"-best","Best time to contact",{bind:"references."+i+".bestTime"})}</div><p>Reference letter (optional)</p>${uploadBlock("ref-letter-"+i, true)}<p class="hint">${fileNames("ref-letter-"+i)}</p></fieldset>`).join("");
   }
-  const cert = S.applicationType==="document_update" ? signBlock("document_update","Document update certification", ESIGN+"<p>I certify that these files are true copies and that the expiration dates are the current ones.</p>") : "";
+  const cert = S.applicationType==="document_update" ? signBlock("document_update","Document update certification", docHtml("document_update")) : "";
   return shell(S.applicationType==="document_update"?"Update documents":"Documents and references", "PDF, JPEG, or PNG. Photos are reduced before they are sent. Each file can be up to 20 MB.", docs+refs+cert);
 }
 function renderDoc(doc){
@@ -330,27 +336,27 @@ function renderQuestions(){
     const state = S.questions[q.id] || {};
     return `<fieldset><legend>${esc(q.text)}</legend><label class="choice"><input type="radio" name="q-${q.id}" value="No" ${state.answer==="No"?"checked":""}> No</label><label class="choice"><input type="radio" name="q-${q.id}" value="Yes" ${state.answer==="Yes"?"checked":""}> Yes</label>${state.answer==="Yes"? field("exp-"+q.id,"Explanation",{type:"textarea", bind:"questions."+q.id+".explanation"}) + uploadBlock("question-"+q.id):""}</fieldset>`;
   }).join("");
-  return shell("Health questions", "These questions paraphrase the paper packet. A yes answer needs an explanation. An upload is optional.", body + signBlock("questionnaire","Health questionnaire","<p>My answers on this questionnaire are true and complete.</p>"));
+  return shell("Health questions", "These questions paraphrase the paper packet. A yes answer needs an explanation. An upload is optional.", body + signBlock("questionnaire","Health questionnaire", docHtml("questionnaire")));
 }
 function renderAgreements(){
   const r = req();
   const earlier = {privilege:1, job:1, fluoro:1, health_status:1, questionnaire:1, specimen:1, caqh:1, resignation:1, document_update:1};
   const ids = r.signatures.filter(id => !earlier[id]);
-  const blocks = {esign: signBlock("esign","Electronic signature consent", ESIGN), bylaws: signBlock("bylaws","Bylaws agreement", bylawsLink()), release: signBlock("release","Authorization, acknowledgement, and release", RELEASE), medicare: signBlock("medicare","Medicare acknowledgment", MEDICARE), provider: signBlock("provider","Provider attestation", role().licensee ? PROVIDER : STAFF_PROVIDER), peer_review: signBlock("peer_review","Peer review", "<p>Proceedings and records of a review committee, and testimony given to it, are privileged under NRS 49.117 through 49.123. NRS 49.117 includes an organized committee of an ambulatory surgical center. I will not redisclose that information except as those sections allow. NRS 49.123 lists exceptions.</p>"), hipaa: signBlock("hipaa","Patient privacy", "<p>I will protect patient information as HIPAA and Summit's policies require, and I will report a suspected breach.</p>"), background: signBlock("background","Background and exclusion checks", "<p>I consent to checks credentialing requires, including the OIG List of Excluded Individuals/Entities and the SAM exclusion list.</p>"), attachments: signBlock("attachments","Attachments certification", "<p>I certify that the files I uploaded are true copies of the original documents.</p>"), cme: signBlock("cme","CME / CEU attestation", field("cmeHours","Hours completed this cycle",{bind:"cmeHours", required:true})+"<p>I attest that I completed the CME or CEU hours my licensing board requires for the current cycle.</p>")};
+  const blocks = {esign: signBlock("esign","Electronic signature consent", ESIGN), bylaws: signBlock("bylaws","Bylaws agreement", bylawsLink()), release: signBlock("release","Authorization, acknowledgement, and release", RELEASE), medicare: signBlock("medicare","Medicare acknowledgment", MEDICARE), provider: signBlock("provider","Provider attestation", role().licensee ? PROVIDER : STAFF_PROVIDER), peer_review: signBlock("peer_review","Peer review", docHtml("peer_review")), hipaa: signBlock("hipaa","Patient privacy", docHtml("hipaa")), background: signBlock("background","Background and exclusion checks", docHtml("background")), attachments: signBlock("attachments","Attachments certification", docHtml("attachments")), cme: signBlock("cme","CME / CEU attestation", field("cmeHours","Hours completed this cycle",{bind:"cmeHours", required:true})+docHtml("cme"))};
   return shell("Agreements and signatures", "Each signature records your typed name, your drawing, and the time you sign.", ids.map(id => blocks[id] || "").join(""));
 }
 function renderSpecimen(){
   const sig = S.signatures.specimen;
   if (sig) return shell("Signature and initials specimen", "Stored as PNG files in your credentialing folder.", `<p class="ok">Specimen signed by ${esc(sig.signedBy)} at ${esc(sig.signedAt)}.</p><p><button class="btn" type="button" data-action="clear-sig" data-id="specimen">Sign again</button></p>`);
-  return shell("Signature and initials specimen", "Draw the signature and the initials you will use at Summit.", `${field("spec-name","Typed name",{bind:"drafts.specimen"})}${field("spec-cred","Credentials",{bind:"specimenCredentials"})}${field("spec-lic","Nevada license number",{bind:"specimenLicense"})}<h3>Full signature</h3>${padHtml("specimen")}<h3>Initials</h3>${padHtml("specimen-initials")}<p>I certify that these specimens are genuine.</p><p><button class="btn primary" type="button" data-action="sign-specimen">Sign the specimen</button></p>`);
+  return shell("Signature and initials specimen", "Draw the signature and the initials you will use at Summit.", `${field("spec-name","Typed name",{bind:"drafts.specimen"})}${field("spec-cred","Credentials",{bind:"specimenCredentials"})}${field("spec-lic","Nevada license number",{bind:"specimenLicense"})}<h3>Full signature</h3>${padHtml("specimen")}<h3>Initials</h3>${padHtml("specimen-initials")}${docHtml("specimen")}<p><button class="btn primary" type="button" data-action="sign-specimen">Sign the specimen</button></p>`);
 }
 function renderCaqh(){
-  return shell("CAQH ProView", "Re-attestation must be within the past 120 days.", `<div class="grid">${field("caqhNumber","CAQH provider ID",{required:true, bind:"caqh.number"})}${field("caqhDate","Re-attestation date",{required:true, type:"date", bind:"caqh.attestDate", min:shift(todayISO(),0,-120), max:todayISO()})}</div><h3>CAQH summary</h3>${uploadBlock("caqh")}<p class="hint">${fileNames("caqh")}</p>` + signBlock("caqh","CAQH attestation","<p>I authorize Summit to use my CAQH profile for credentialing. It was re-attested within the past 120 days.</p>"));
+  return shell("CAQH ProView", "Re-attestation must be within the past 120 days.", `<div class="grid">${field("caqhNumber","CAQH provider ID",{required:true, bind:"caqh.number"})}${field("caqhDate","Re-attestation date",{required:true, type:"date", bind:"caqh.attestDate", min:shift(todayISO(),0,-120), max:todayISO()})}</div><h3>CAQH summary</h3>${uploadBlock("caqh")}<p class="hint">${fileNames("caqh")}</p>` + signBlock("caqh","CAQH attestation", docHtml("caqh")));
 }
 function renderResign(){
   const spec = role();
   const list = spec && spec.privileges.length && S.resignation.scope==="specific" ? spec.privileges.map((name,i)=>`<label class="choice"><input type="checkbox" name="resign-priv" value="${i}" ${S.resignation.privileges.indexOf(name)>=0?"checked":""}> ${esc(name)}</label>`).join("") : "";
-  return shell("Resignation", "No documents are uploaded with a resignation.", `${field("effectiveDate","Effective date",{type:"date", required:true, bind:"resignation.effectiveDate", min:todayISO()})}<label class="choice"><input type="radio" name="scope" value="all" ${S.resignation.scope==="all"?"checked":""}> All privileges or duties of this role</label>${spec&&spec.privileges.length?`<label class="choice"><input type="radio" name="scope" value="specific" ${S.resignation.scope==="specific"?"checked":""}> Only the privileges I select</label>${list}`:""}${field("resign-reason","Reason, optional",{type:"textarea", bind:"resignation.reason"})}<label class="choice"><input id="resign-ack" type="checkbox" ${S.resignation.acknowledged?"checked":""}> I remain responsible for completing medical records and patient follow-up for cases I have already performed.</label>` + signBlock("resignation","Resignation", ESIGN+"<p>I resign the privileges or duties described above as of the effective date.</p>"));
+  return shell("Resignation", "No documents are uploaded with a resignation.", `${field("effectiveDate","Effective date",{type:"date", required:true, bind:"resignation.effectiveDate", min:todayISO()})}<label class="choice"><input type="radio" name="scope" value="all" ${S.resignation.scope==="all"?"checked":""}> All privileges or duties of this role</label>${spec&&spec.privileges.length?`<label class="choice"><input type="radio" name="scope" value="specific" ${S.resignation.scope==="specific"?"checked":""}> Only the privileges I select</label>${list}`:""}${field("resign-reason","Reason, optional",{type:"textarea", bind:"resignation.reason"})}<label class="choice"><input id="resign-ack" type="checkbox" ${S.resignation.acknowledged?"checked":""}> I remain responsible for completing medical records and patient follow-up for cases I have already performed.</label>` + signBlock("resignation","Resignation", docHtml("resignation")));
 }
 function renderReview(){
   const spec = role();
@@ -775,7 +781,8 @@ async function payload(){
     privileges:S.privileges.slice(), privilegeActions:Object.keys(S.actions).map(name=>({name, action:S.actions[name]})), otherProcedures:S.otherProcedures,
     firstAssist:S.firstAssist, resignation:S.resignation, documents, immunizations, references: await Promise.all((S.references||[]).slice(0, (r&&r.references)||0).map(async (ref, i) => { const letter = (await filesOf("ref-letter-"+i))[0] || null; return {name:ref.name||"", credentials:ref.credentials||"", specialty:ref.specialty||"", organization:ref.organization||"", relationship:ref.relationship||"", yearsKnown:ref.yearsKnown||"", phone:ref.phone||"", email:ref.email||"", bestTime:ref.bestTime||"", letter}; })), 
     questions:SUMMIT_CONFIG.healthQuestions.map(q=>Object.assign({id:q.id}, S.questions[q.id]||{}, {files:[]})),
-    signatures, caqh
+    signatures, caqh,
+    fluoroViews: (S.fluoroViews||[]).slice(), fluoroProcs: (S.fluoroProcs||[]).slice(), fluoroExclusions: !!S.fluoroExclusions
   };
 }
 async function postApplication(body){
@@ -877,6 +884,21 @@ document.addEventListener("change", e => {
   saveLocal();
 });
 document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.bind && e.target.type!=="radio" && e.target.type!=="checkbox") setPath(e.target.dataset.bind, e.target.value); saveLocal(); });
+document.addEventListener("focusout", e => { if (e.target && e.target.id === "npi") checkNpiBlur(); });
+async function checkNpiBlur(){
+  sync();
+  const npi = String(S.personal.npi || "").replace(/\D/g, "");
+  if (!npi) return;
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  const url = APPS_SCRIPT_URL + join + "action=npiCheck&npi=" + encodeURIComponent(npi) + "&first=" + encodeURIComponent(S.personal.firstName || "") + "&last=" + encodeURIComponent(S.personal.lastName || "");
+  try {
+    const response = await fetch(url, {method:"GET", redirect:"follow"});
+    const parsed = JSON.parse(await response.text());
+    S.npiNote = parsed && parsed.status === "ok" ? "" : ((parsed && parsed.message) || "");
+  } catch (err) { S.npiNote = ""; }
+  const note = document.getElementById("npi-note");
+  if (note) note.textContent = S.npiNote;
+}
 document.addEventListener("dragover", e => { if (e.target.closest && e.target.closest(".drop")) e.preventDefault(); });
 document.addEventListener("drop", e => {
   const zone = e.target.closest && e.target.closest(".drop");
@@ -994,9 +1016,9 @@ async function saveLater(){
   S.errors = [];
   render();
   try {
-    const result = await postJson({ action: "save-draft", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", email: email, state: snapshot() });
+    const result = await postJson({ action: "save-draft", clientSubmissionId: S.clientId, honeypot: S.honeypot || "", email: email, openedAt: S.openedAt, state: snapshot() });
     if (!result || result.status !== "saved" || !result.expires) throw new Error((result && result.message) || "The draft could not be saved.");
-    S.laterNote = "A link to finish this application was emailed to you. It expires on " + result.expires + ". The link contains only a private code.";
+    S.laterNote = result.emailed === false ? (result.message || "The draft is saved in this browser. A resume email was not sent.") : "A link to finish this application was emailed to you. It expires on " + result.expires + ". The link contains only a private code.";
     S.savingLater = false;
     S.submitting = false;
     render();
@@ -1013,8 +1035,77 @@ function applyPreset(params){
   const reference = params.get("reference") || "";
   if (/^[A-Za-z]{2,4}-\d{8}-[A-Za-z0-9]+$/.test(reference) && !S.reminderReference) S.reminderReference = reference;
 }
+function reviewHtml(data){
+  const lines = data.lines || [];
+  let section = "";
+  const table = lines.map(line => {
+    const header = line.section !== section ? (section = line.section, `<tr class="section-row"><td colspan="4">${esc(line.section)}</td></tr>`) : "";
+    if (!line.mustDecide && data.stage !== "md_letter") {
+      return header + `<tr><td>${esc(line.name)}</td><td>${esc(line.requested)}</td><td colspan="2">${esc(line.note||"")}</td></tr>`;
+    }
+    const current = data.stage === "gb" ? (line.gbDecision || "") : (line.mdDecision || "");
+    const choices = data.stage === "gb"
+      ? ["approve","deny"]
+      : ["approve","deny","conditions"];
+    const inputs = data.status === "signed" ? esc(current || "") : choices.map(choice => `<label class="choice"><input type="radio" name="d-${esc(line.name)}" data-decision="${esc(line.name)}" value="${choice}" ${current===choice?"checked":""}> ${choice === "conditions" ? "Approve with conditions" : choice.charAt(0).toUpperCase()+choice.slice(1)}</label>`).join("");
+    const extra = data.stage === "md" && data.status !== "signed" ? `<textarea data-conditions="${esc(line.name)}" placeholder="Conditions, if any"></textarea><textarea data-comment="${esc(line.name)}" placeholder="Comment"></textarea>` : "";
+    return header + `<tr><td>${esc(line.name)}${line.note?`<p class="hint">${esc(line.note)}</p>`:""}</td><td>${esc(line.requested)}</td><td>${inputs}${extra}</td><td>${data.stage==="gb"?esc(line.mdDecision||""):""}</td></tr>`;
+  }).join("");
+  const grants = data.showTemporary ? (data.lines||[]).filter(line => line.mustDecide).map(line => `<label class="choice"><input type="checkbox" data-grant="${esc(line.name)}" checked> Grant temporarily: ${esc(line.name)}</label>`).join("") : "";
+  const dates = data.showTemporary ? `<h3>Temporary privileges</h3><p>The end date is 90 days after the effective date unless you change it.</p><label>Effective date <input id="temp-effective" type="date" value="${esc(data.effective||"")}"></label><label>End date <input id="temp-end" type="date" value="${esc(data.tempEnd||"")}"></label>${grants}` : "";
+  const term = data.showAppointmentEnd ? `<h3>Appointment term</h3><label>End date <input id="appointment-end" type="date" value="${esc(data.appointmentEnd||"")}"></label>` : "";
+  const letter = data.letter ? `<h3>${esc(data.letter.title)}</h3>${(data.letter.paragraphs||[]).map(p=>`<p>${esc(p)}</p>`).join("")}` : "";
+  const files = (data.files||[]).map(file => `<p><button class="btn" type="button" data-review-file="${esc(file.id)}">${esc(file.name)}</button></p>`).join("");
+  const locked = data.status === "signed";
+  return `<div class="card"><h2>${esc(data.roleLabel)} review</h2><p>${esc(data.applicant)}${data.credentials?", "+esc(data.credentials):""}</p><p>${esc(data.specialty)} · ${esc(data.applicationType)} · ${esc(data.reference)}</p><p class="hint">This link expires ${esc(data.expires||"")}. ${data.nameHint?"Name on file: "+esc(data.nameHint)+". ":""}Type the name you are signing with.</p>${files?`<h3>Applicant files</h3>${files}`:""}${letter}<table class="review-table"><thead><tr><th>Privilege</th><th>Requested</th><th>Your decision</th><th>${data.stage==="gb"?"Medical Director":""}</th></tr></thead><tbody>${table}</tbody></table>${dates}${term}<h3>Signature</h3><label>Typed name <input id="review-name" value=""></label>${locked?`<p class="ok">This step is already signed.</p>`:`${padHtml("review")}<label class="choice"><input id="review-attest" type="checkbox"> I confirm these decisions and this signature are mine.</label><p><button class="btn primary" type="button" id="review-submit">Sign and submit</button></p><div id="review-errors" class="error" hidden></div>`}</div>`;
+}
+async function loadReview(token){
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  const response = await fetch(APPS_SCRIPT_URL + join + "review=" + encodeURIComponent(token), {method:"GET", redirect:"follow"});
+  const data = JSON.parse(await response.text());
+  const main = document.getElementById("main");
+  if (!data || data.status === "error") { main.innerHTML = `<div class="card"><h2>Review link</h2><p>${esc((data&&data.message)||"This review link could not be opened.")}</p></div>`; return; }
+  main.innerHTML = reviewHtml(data);
+  mountPads();
+  main.querySelectorAll("[data-review-file]").forEach(button => button.addEventListener("click", async () => {
+    const fileResponse = await fetch(APPS_SCRIPT_URL + join + "review=" + encodeURIComponent(token) + "&file=" + encodeURIComponent(button.dataset.reviewFile), {method:"GET", redirect:"follow"});
+    const file = JSON.parse(await fileResponse.text());
+    if (!file || file.status !== "file") { alert((file && file.message) || "The file could not be opened."); return; }
+    const binary = atob(file.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], {type: file.mime || "application/pdf"}));
+    window.open(url, "_blank");
+  }));
+  const submit = document.getElementById("review-submit");
+  if (!submit) return;
+  submit.addEventListener("click", async () => {
+    const decisions = {};
+    document.querySelectorAll("[data-decision]:checked").forEach(input => {
+      decisions[input.dataset.decision] = { decision: input.value, conditions: (document.querySelector('[data-conditions="'+input.dataset.decision+'"]')||{}).value || "", comment: (document.querySelector('[data-comment="'+input.dataset.decision+'"]')||{}).value || "" };
+    });
+    const pad = document.getElementById("pad-review");
+    const result = await postJson({
+      action: "review-sign", token: token, decisions: decisions, signedBy: (document.getElementById("review-name")||{}).value || "",
+      drawing: pad ? pad.toDataURL("image/png") : "", attested: !!(document.getElementById("review-attest")||{}).checked,
+      effective: (document.getElementById("temp-effective")||{}).value || "", tempEnd: (document.getElementById("temp-end")||{}).value || "",
+      appointmentEnd: (document.getElementById("appointment-end")||{}).value || "",
+      tempGrants: Object.fromEntries(Array.from(document.querySelectorAll("[data-grant]")).map(input => [input.dataset.grant, input.checked])),
+      userAgent: navigator.userAgent
+    });
+    const box = document.getElementById("review-errors");
+    if (!result || result.status !== "signed") {
+      box.hidden = false;
+      box.textContent = (result && (result.errors || [result.message]) || ["The review could not be signed."]).join(" ");
+      return;
+    }
+    loadReview(token);
+  });
+}
 (async function boot(){
   const params = new URLSearchParams(location.search);
+  const reviewToken = params.get("review") || "";
+  if (/^[A-Za-z0-9]{32,128}$/.test(reviewToken)) { await loadReview(reviewToken); return; }
   const resume = params.get("resume") || "";
   if (/^[A-Za-z0-9]{32,128}$/.test(resume)) {
     try {

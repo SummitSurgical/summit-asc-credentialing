@@ -35,6 +35,33 @@ Set these in Project Settings. `setup` writes the folder and spreadsheet ids and
 | `MAX_FILE_BYTES` | No | Default `4194304`. Allowed 1000 through 8388608. |
 | `MAX_PAYLOAD_CHARS` | No | Default `30000000`. Allowed 10000 through 45000000. |
 | `MAX_TOTAL_BYTES` | No | Default `18874368`. Allowed 10000 through 41943040. |
+| `MEDICAL_DIRECTOR_EMAIL` | For privilege review | Address that receives the Medical Director link. Not stored in the repo. |
+| `GOVERNING_BODY_CHAIR_EMAIL` | For privilege review | Address that receives the Governing Body Chair link. It may be the same address as the Medical Director. Each role still gets its own token, and the Chair link is sent only after the Medical Director signs. |
+| `MEDICAL_DIRECTOR_NAME` | No | Optional hint on the review page. If empty, the reviewer types a name when signing. |
+| `GOVERNING_BODY_CHAIR_NAME` | No | Optional hint. If empty, the reviewer types a name when signing. |
+| `ADMIN_TOKEN` | For starting review | Secret used on the admin URL. Not stored in the repo. |
+
+Temporary privileges default to 90 days (`tempPrivilegesDays` in `config.js`). Initial appointment and reappointment default to 24 months (`appointmentTermMonths` and `reappointmentTermMonths`). Reviewers can change the dates on the review page.
+
+To start a review, set the tracker Status to `Ready for Medical Director review` if you want that label, then open:
+
+`APPS_SCRIPT_URL?action=startReview&reference=REFERENCE&adminToken=ADMIN_TOKEN`
+
+Replace `REFERENCE` with the application reference number. If either reviewer email is missing, no mail is sent and Privilege Review Status becomes `Reviewer not configured`.
+
+To rebuild the surveyor PDF:
+
+`APPS_SCRIPT_URL?action=rebuildFile&reference=REFERENCE&adminToken=ADMIN_TOKEN`
+
+The combined file is also rebuilt automatically after submission, after primary source verification, and after each privilege sign-off. A one-shot `buildCombinedFile` trigger continues the job when the folder is large. It is not part of `installTriggers`.
+
+An NPI that passes the check digit is compared with the NPPES registry when the application is submitted. A missing record, an organization NPI, or a different provider name is rejected without showing the other name. If the registry cannot be reached, the application is accepted and NPI Name Check is `NPI name check pending - registry unavailable`. The same comparison runs when the NPI field loses focus.
+
+Each signed step is saved as `Last, First - Title (signed).pdf` in the applicant folder and linked in Signed Documents. The combined credentialing file includes those PDFs.
+
+Resume emails are sent only when the draft has a first and last name and the address matches the email on the draft, the page has been open at least 5 seconds, and the honeypot is empty. Each address is limited to 8 emails an hour, and every address together is limited to 50 a day. Draft folders older than 30 days are removed by last-saved time. A submitted application is not removed.
+
+Letter wording in `config.js` is marked `DRAFT WORDING FOR ADMIN REVIEW`. The generated letters use that body text and are not emailed to the applicant. The administrator receives a message with the file link when the delineation is final and when the appointment letter is fully signed.
 
 The parent folder and the spreadsheet must be private to the owner. `doPost` refuses to save if either is shared as Anyone, Anyone with the link, the domain, or with any other person.
 

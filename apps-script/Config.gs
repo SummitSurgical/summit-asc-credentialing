@@ -190,6 +190,60 @@ SUMMIT_CONFIG.roles.first_assist.privileges = SUMMIT_CONFIG.firstAssistGroups.re
   return list;
 }, []);
 
+SUMMIT_CONFIG.tempPrivilegesDays = 90;
+SUMMIT_CONFIG.appointmentTermMonths = 24;
+SUMMIT_CONFIG.reappointmentTermMonths = 24;
+SUMMIT_CONFIG.privilegeAttestation = "I certify that I have the training and current competence for each privilege I requested, and that I will practice only within the privileges Summit Surgical Center grants.";
+SUMMIT_CONFIG.signedDocsVersion = "2026-12-08";
+SUMMIT_CONFIG.signedDocs = {
+  esign: { title: "Electronic signature consent", paragraphs: ["I agree to sign electronically under the ESIGN Act, 15 U.S.C. § 7001 and following, and Nevada's Uniform Electronic Transactions Act, NRS Chapter 719. Typing my name and drawing my signature is my signature. The time is recorded when I sign. I can ask for a paper application at admin@summitsurgicalnv.com before I submit. I can print the confirmation page."] },
+  bylaws: { title: "Bylaws agreement", paragraphs: ["I have read the Medical Staff Bylaws and I agree to abide by them."] },
+  release: { title: "Authorization, acknowledgement, and release", paragraphs: ["I authorize Summit Surgical Center to obtain and review information about my education, training, licensure, competence, ethics, malpractice coverage, claims, and disciplinary history, and I consent to interviews for that purpose. A photocopy or electronic copy of this authorization is as valid as the original. I agree to abide by Summit's bylaws, rules, and policies. I understand that an initial applicant has no right to a hearing or appeal if credentials are denied because the application is incomplete. I will report a change in license, privileges, coverage, or an investigation within the time the bylaws require."] },
+  medicare: { title: "Medicare acknowledgment", paragraphs: ["I acknowledge that Medicare payment to providers is conditioned on claims and the documentation supporting them being accurate, and that falsifying information related to Medicare can result in federal fines and imprisonment."] },
+  provider: { title: "Provider attestation", paragraphs: ["I hold an unrestricted Nevada license for this role. I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to practice safely. I will notify Summit in writing within 10 business days of any change to these statements."] },
+  provider_staff: { title: "Provider attestation", paragraphs: ["I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to do this work safely. I will notify Summit in writing within 10 business days of any change to these statements."] },
+  questionnaire: { title: "Health questionnaire", paragraphs: ["My answers on this questionnaire are true and complete."] },
+  peer_review: { title: "Peer review", paragraphs: ["Proceedings and records of a review committee, and testimony given to it, are privileged under NRS 49.117 through 49.123. NRS 49.117 includes an organized committee of an ambulatory surgical center. I will not redisclose that information except as those sections allow. NRS 49.123 lists exceptions."] },
+  hipaa: { title: "Patient privacy", paragraphs: ["I will protect patient information as HIPAA and Summit's policies require, and I will report a suspected breach."] },
+  background: { title: "Background and exclusion checks", paragraphs: ["I consent to checks credentialing requires, including the OIG List of Excluded Individuals/Entities and the SAM exclusion list."] },
+  attachments: { title: "Attachments certification", paragraphs: ["I certify that the files I uploaded are true copies of the original documents."] },
+  health_status: { title: "Health status attestation", paragraphs: ["I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice."] },
+  privilege: { title: "Privilege certification", paragraphs: [SUMMIT_CONFIG.privilegeAttestation] },
+  job: { title: "Job description acknowledgment", paragraphs: ["I have reviewed the job description for this role and I agree to work within it.", "My signature acknowledges the scope of this role."] },
+  cme: { title: "CME / CEU attestation", paragraphs: ["I attest that I completed the CME or CEU hours my licensing board requires for the current cycle."] },
+  specimen: { title: "Signature and initials specimen", paragraphs: ["I certify that these specimens are genuine."] },
+  fluoro: { title: "Fluoroscopy acknowledgment", paragraphs: ["I acknowledge that I will not operate the C-arm, change its settings, or perform diagnostic imaging.", "I request only the views and procedures checked above."] },
+  caqh: { title: "CAQH attestation", paragraphs: ["I authorize Summit to use my CAQH profile for credentialing. It was re-attested within the past 120 days."] },
+  resignation: { title: "Resignation", paragraphs: ["I agree to sign electronically under the ESIGN Act, 15 U.S.C. § 7001 and following, and Nevada's Uniform Electronic Transactions Act, NRS Chapter 719. Typing my name and drawing my signature is my signature. The time is recorded when I sign. I can ask for a paper application at admin@summitsurgicalnv.com before I submit. I can print the confirmation page.", "I resign the privileges or duties described above as of the effective date."] },
+  document_update: { title: "Document update certification", paragraphs: ["I agree to sign electronically under the ESIGN Act, 15 U.S.C. § 7001 and following, and Nevada's Uniform Electronic Transactions Act, NRS Chapter 719. Typing my name and drawing my signature is my signature. The time is recorded when I sign. I can ask for a paper application at admin@summitsurgicalnv.com before I submit. I can print the confirmation page.", "I certify that these files are true copies and that the expiration dates are the current ones."] },
+  flu: { title: "Influenza declination and mask acknowledgment", paragraphs: ["Influenza vaccination protects patients and staff and reduces transmission in the surgery center. Common side effects are mild, such as soreness, a low fever, or fatigue. Serious reactions are uncommon.", "I received education on the benefits and risks of the influenza vaccine.", "I had the opportunity to ask questions and have them answered.", "I understand a mask may be required during influenza season while I am unvaccinated.", "This declination is only for the current flu season."] },
+  decline: { title: "Immunization declination", paragraphs: ["I decline this immunization. I understand the risk of declining it and that I may later accept vaccination."] }
+};
+/* DRAFT WORDING FOR ADMIN REVIEW. Written to align with NAC 449.9865, NAC 449.9801(6), and 42 CFR 416.45. */
+SUMMIT_CONFIG.letterTemplates = {
+  reviewNote: "DRAFT WORDING FOR ADMIN REVIEW",
+  medicalDirectorLabel: "Medical Director (recommendation)",
+  governingBodyLabel: "Chair, Governing Body (approval)",
+  temporary: {
+    title: "Temporary Privileges",
+    paragraphs: [
+      "Upon the recommendation of the Medical Director, and in accordance with the Medical Staff Bylaws and the criteria adopted by the Governing Body, Summit Surgical Center grants the practitioner named above temporary clinical privileges limited to the procedures marked Granted below, pending completion of the full credentialing process. These privileges are consistent with the practitioner's verified current Nevada licensure, professional experience, and authorized scope of practice. They begin on the effective date and expire on the end date (not to exceed 90 days) unless withdrawn sooner by the Governing Body. Temporary privileges are not a medical staff appointment. The practitioner may not perform any procedure or treatment for which privileges have not been granted."
+    ]
+  },
+  initial: {
+    title: "Initial Appointment",
+    paragraphs: [
+      "Upon the recommendation of the Medical Director and after review of the verified credentials, the Governing Body of Summit Surgical Center appoints the practitioner named above to the medical staff in the category shown, in accordance with the Medical Staff Bylaws. Clinical privileges are granted only for the procedures marked Approved, including any listed conditions, and are consistent with the practitioner's verified licensure, training, experience, and authorized scope of practice. This appointment and these privileges are effective from the start date through the end date (24 months) and will be reappraised before they expire, at least every 24 months, unless resigned, restricted, or revoked sooner. The practitioner may not perform any procedure or treatment for which privileges have not been granted. A roster of these privileges will be maintained in the operating room files."
+    ]
+  },
+  reappointment: {
+    title: "Reappointment",
+    paragraphs: [
+      "Upon the recommendation of the Medical Director and following reappraisal of current competence, peer evaluation, and updated verification, the Governing Body of Summit Surgical Center reappoints the practitioner named above to the medical staff in the category shown, in accordance with the Medical Staff Bylaws. Clinical privileges are granted only for the procedures marked Approved, including any listed conditions, and are consistent with the practitioner's verified licensure, training, experience, and authorized scope of practice. This reappointment and these privileges are effective from the start date through the end date (24 months) and will be reappraised before they expire, at least every 24 months, unless resigned, restricted, or revoked sooner. The practitioner may not perform any procedure or treatment for which privileges have not been granted. A roster of these privileges will be maintained in the operating room files."
+    ]
+  }
+};
+
 function painPrivileges_() {
   return [
     "History and Physical Procedural",
