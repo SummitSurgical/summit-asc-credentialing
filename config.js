@@ -164,6 +164,10 @@ function role_(id, label, group, form, licensee) {
     physicianSupervisionPrivileges_().forEach(function (item) {
       if (common.privileges.indexOf(item) === -1) common.privileges.push(item);
     });
+    if (id === "md_pain" || id === "anesthesiologist" || id === "md_neuro") {
+      var mac = "Supervision of monitored anesthesia care (MAC)";
+      if (common.privileges.indexOf(mac) === -1) common.privileges.push(mac);
+    }
   }
   common.requiredDocs.push("health_clearance");
   return common;
@@ -180,7 +184,8 @@ SUMMIT_CONFIG.physicianSupervision = {
   section: "Sedation, Anesthesia Supervision and Fluoroscopy",
   sedation: physicianSupervisionPrivileges_()[0],
   crna: physicianSupervisionPrivileges_()[1],
-  fluoro: physicianSupervisionPrivileges_()[2]
+  fluoro: physicianSupervisionPrivileges_()[2],
+  mac: "Supervision of monitored anesthesia care (MAC)"
 };
 
 function painPrivileges_() {
