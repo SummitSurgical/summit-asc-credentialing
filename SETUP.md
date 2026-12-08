@@ -9,7 +9,7 @@ The site is static: `index.html` and `config.js`. Submissions go to the Apps Scr
 1. Open [script.google.com](https://script.google.com) as the owning account and create a project named `Summit credentialing intake`.
 2. Add `Code.gs` from `apps-script/Code.gs` and `Config.gs` from `apps-script/Config.gs`.
 3. Turn on the manifest in Project Settings and replace it with `apps-script/appsscript.json`.
-4. In the editor, select `setup` and run it. Authorize Drive, Sheets, sending mail, external requests, and Apps Script triggers.
+4. In the editor, select `setup` and run it. Authorize Drive, Sheets, sending mail, external requests, and Apps Script triggers. A later `clasp push` of `Code.gs` and `Config.gs` does not add an OAuth scope.
 5. The execution log prints `DRIVE_PARENT_FOLDER_ID` and `TRACKER_SHEET_ID`. `setup` creates a private folder named `Summit Credentialing - Online Applications` and a private spreadsheet named `Summit Credentialing Tracker`.
 6. Running `setup` again does not create a second folder. It logs the ids already stored.
 
@@ -47,10 +47,9 @@ Open that URL. You should see `{"status":"ok","service":"Summit Surgical Center 
 
 ## 4. Connect the page
 
-In `index.html`, set only these two constants:
+`APPS_SCRIPT_URL` is set in `config.js` (and the identical `apps-script/Config.gs`). `BYLAWS_URL` stays in `index.html` until the bylaws address is ready:
 
 ```javascript
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/YOUR_APPS_SCRIPT_URL_HERE/exec";
 const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
 ```
 
@@ -82,6 +81,10 @@ Verification Log results use `Verified`, `Discrepancy`, `Possible match, review`
 | Document update | Identity and the renewed files with new expiration dates. Matching Expirations rows for that email and item are updated. |
 
 A change of privileges cannot be submitted for a role that has no privilege form.
+
+Influenza season is October 1 through March 31, and that season's dose is due by October 31. During the season, the dose date must be on or after October 1 of the season's start year. Before October 1, a date from the previous season is accepted and the Expirations row is due October 31 of the current year. A declination follows a short education statement, three acknowledgments, a reason, and a signature. It lasts for the current season only. The Expirations row is due October 31 of the following year. Anything typed in Questions for Summit is included in the notification email.
+
+Initial appointment still requires an IGRA or TST within 12 months, or a prior positive test with a chest X-ray. After that baseline, and on every reappointment, the applicant completes Summit's Annual TB Education & Acknowledgment (CDC 2019 MMWR 68:439–443 and Nevada NAC 441A.375). A yes answer is stored as `TB review needed` on the Applications row and in the notification email, and a test or chest X-ray must be uploaded before the application can be approved. The saved PDF uses the footer `Summit Surgical Center | Confidential — File in Personnel/Credentialing Record | NAC 441A.375 / CDC MMWR 2019`. The PDF is built in Apps Script without an extra OAuth scope.
 
 ## 7. Wording to compare with the paper packet
 

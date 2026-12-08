@@ -27,6 +27,9 @@
   .pills{display:flex;gap:6px;overflow:auto;list-style:none;padding:0;margin:0 0 8px} .pills li{background:#fff;border-radius:99px;padding:2px 8px;font-size:.78rem;white-space:nowrap}
   .pills .now{background:var(--blue);color:#fff} .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
   .hp{position:absolute;left:-9999px}
+  .tb-form{border:1px solid var(--line);padding:12px;margin-top:12px}
+  .tb-form h3{letter-spacing:.04em}
+  @media print { .tb-form{break-inside:avoid} .tb-form footer{display:block;margin-top:16px;font-size:.8rem} }
   @media(max-width:700px){.grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -38,7 +41,7 @@
 <script src="config.js"></script>
 <script>
 "use strict";
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/YOUR_APPS_SCRIPT_URL_HERE/exec";
+/* APPS_SCRIPT_URL is set in config.js. */
 const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const FACILITY = "admin@summitsurgicalnv.com";
@@ -159,18 +162,38 @@ function renderFluoro(){
   const procs = SUMMIT_CONFIG.fluoroProcedures.map(v=>`<label class="choice"><input type="checkbox" name="fluoro-proc" value="${esc(v)}" ${(S.fluoroProcs||[]).indexOf(v)>=0?"checked":""}> ${esc(v)}</label>`).join("");
   return shell("Fluoroscopy addendum", "For a provider who is not the fluoroscopy operator.", `<h3>Views</h3>${views}<h3>Procedures</h3>${procs}<label class="choice"><input id="fluoro-exclusions" type="checkbox" ${S.fluoroExclusions?"checked":""}> I acknowledge that I will not operate the C-arm, change its settings, or perform diagnostic imaging.</label>` + signBlock("fluoro","Fluoroscopy acknowledgment","<p>I request only the views and procedures checked above.</p>"));
 }
+function fluDeclineIntro(){
+  const state = S.imm.flu || {};
+  return `<section aria-labelledby="flu-edu-title"><h3 id="flu-edu-title">Influenza vaccine education</h3><p>Influenza vaccination protects patients and staff and reduces transmission in the surgery center. Common side effects are mild, such as soreness, a low fever, or fatigue. Serious reactions are uncommon.</p><p><a href="https://www.cdc.gov/vaccines/hcp/current-vis/flu.html">CDC Influenza Vaccine Information Statement</a></p><label class="choice"><input id="flu-edu" type="checkbox" ${state.educated?"checked":""}> I received education on the benefits and risks of the influenza vaccine</label><label class="choice"><input id="flu-asked" type="checkbox" ${state.questionsAnswered?"checked":""}> I had the opportunity to ask questions and have them answered</label><label class="choice"><input id="flu-mask" type="checkbox" ${state.mask?"checked":""}> I understand Summit may require me to wear a mask during flu season while I am unvaccinated</label><div><label for="flu-reason">Reason for declining</label><select id="flu-reason" data-bind="imm.flu.reason"><option value="">Select a reason</option>${["medical contraindication","religious","personal","other"].map(reason=>`<option ${state.reason===reason?"selected":""} value="${esc(reason)}">${esc(reason)}</option>`).join("")}</select></div>${field("flu-reason-text","Describe the reason",{required:true, type:"textarea", bind:"imm.flu.reasonText"})}${field("flu-questions","Questions for Summit",{type:"textarea", bind:"imm.flu.questionsForSummit", hint:"Optional. Included in the notice to the credentialing office."})}</section>`;
+}
 function renderImmunizations(){
   const ids = req().immunizations;
-  const cards = SUMMIT_CONFIG.immunizations.filter(imm => ids.indexOf(imm.id)!==-1).map(imm => {
+    const cards = SUMMIT_CONFIG.immunizations.filter(imm => ids.indexOf(imm.id)!==-1 && imm.id!=="tb").map(imm => {
     const state = S.imm[imm.id] || {};
     const choice = imm.declinable ? (state.choice || "") : "upload";
     let radios = imm.declinable ? `<label class="choice"><input type="radio" name="imm-${imm.id}" value="upload" ${choice==="upload"?"checked":""}> I am uploading a ${esc(imm.label)} record</label><label class="choice"><input type="radio" name="imm-${imm.id}" value="decline" ${choice==="decline"?"checked":""}> I am declining ${esc(imm.label)}</label>` : `<p>${esc(imm.hint)}</p>`;
     let body = "";
-    if (choice==="decline") body = signBlock("imm-"+imm.id, imm.label+" declination", `<p>I decline ${esc(imm.label)}. I understand the risk of declining it and that I may later accept vaccination.</p>`);
-    else if (choice==="upload" || !imm.declinable) body = (imm.needsDate ? field("date-"+imm.id, imm.dateLabel||"Date", {type:"date", bind:"imm."+imm.id+".date", min:shift(todayISO(),-12,0), max:todayISO()}) : "") + uploadBlock("imm-"+imm.id);
+    if (choice==="decline") body = (imm.id==="flu" ? fluDeclineIntro() : `<p>I decline ${esc(imm.label)}. I understand the risk of declining it and that I may later accept vaccination.</p>`) + signBlock("imm-"+imm.id, imm.label+" declination", imm.id==="flu" ? "<p>This declination is only for the current flu season.</p>" : `<p>I decline ${esc(imm.label)}.</p>`);
+    else if (choice==="upload" || !imm.declinable) {
+      const season = imm.id==="flu" ? fluSeasonInfo_(todayISO()) : null;
+      body = (imm.needsDate ? field("date-"+imm.id, imm.dateLabel||"Date", {type:"date", bind:"imm."+imm.id+".date", min: season ? season.minDate : shift(todayISO(),-12,0), max: season ? season.maxDate : todayISO()}) : "") + uploadBlock("imm-"+imm.id);
+    }
     return `<section><h3>${esc(imm.label)}</h3><p class="hint">${esc(imm.hint||"")}</p>${radios}${body}<p class="hint">${fileNames("imm-"+imm.id)}</p></section>`;
   }).join("");
-  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis may not.", cards + signBlock("health_status","Health status attestation","<p>I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice.</p>"));
+  const tb = ids.indexOf("tb")===-1 ? "" : renderTb();
+  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis uses Summit's annual education form.", cards + tb + signBlock("health_status","Health status attestation","<p>I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice.</p>"));
+}
+function renderTb(){
+  const form = SUMMIT_CONFIG.tbForm;
+  const state = S.imm.tb || {};
+  const baseline = state.baseline || (S.applicationType==="initial" ? "test" : "education");
+  const symptoms = S.tbSymptoms || {};
+  const anyYes = form.symptoms.some((_, i) => symptoms[i]==="Yes");
+  const baselineHtml = S.applicationType==="initial" ? `<fieldset><legend>Baseline tuberculosis test</legend><label class="choice"><input type="radio" name="tb-baseline" value="test" ${baseline==="test"?"checked":""}> IGRA or TST within the past 12 months</label><label class="choice"><input type="radio" name="tb-baseline" value="prior" ${baseline==="prior"?"checked":""}> Prior positive test, with a chest X-ray</label>${baseline==="test" ? field("date-tb","Test date",{type:"date", bind:"imm.tb.date", min:shift(todayISO(),-12,0), max:todayISO()}) : "<p class=\"hint\">Upload the chest X-ray report.</p>"}${uploadBlock("imm-tb")}<p class="hint">${fileNames("imm-tb")}</p></fieldset>` : "";
+  const rows = form.topics.map(row => `<tr><th scope="row">${esc(row.topic)}</th><td>${esc(row.points)}</td></tr>`).join("");
+  const questions = form.symptoms.map((text, i) => `<tr><td>${esc(text)}</td><td><label><input type="radio" name="tb-sx-${i}" data-index="${i}" value="Yes" ${symptoms[i]==="Yes"?"checked":""}> <span class="visually-hidden">Yes, ${esc(text)}</span>Yes</label></td><td><label><input type="radio" name="tb-sx-${i}" data-index="${i}" value="No" ${symptoms[i]==="No"?"checked":""}> <span class="visually-hidden">No, ${esc(text)}</span>No</label></td></tr>`).join("");
+  const follow = anyYes ? `<div class="error"><p>TB review needed. If yes to any item, notify your supervisor before signing. Upload a TB test or chest X-ray before this application can be approved.</p>${uploadBlock("tb-review")}<p class="hint">${fileNames("tb-review")}</p></div>` : "";
+  return `<section class="tb-form" aria-labelledby="tb-heading"><h3 id="tb-heading">${esc(form.title)}</h3><p>${esc(form.citation)}</p>${baselineHtml}<h3>Education Topics Reviewed</h3><table><thead><tr><th>Topic</th><th>Key Points</th></tr></thead><tbody>${rows}</tbody></table><label class="choice"><input id="tb-reviewed" type="checkbox" ${state.reviewed?"checked":""}> I reviewed the education topics above.</label><h3>${esc(form.questionnaireLabel)}</h3><p>${esc(form.instruction)}</p><p>${esc(form.prompt)}</p><table><thead><tr><th>Item</th><th>Yes</th><th>No</th></tr></thead><tbody>${questions}</tbody></table><p><strong>${esc(form.yesInstruction)}</strong></p>${follow}<p>${esc(form.acknowledgment)}</p><div class="grid">${field("name-tb","Print Name",{required:true, bind:"drafts.tb"})}${field("tb-title","Title / Role",{required:true, bind:"imm.tb.titleRole"})}${field("tb-date","Date",{required:true, type:"date", bind:"imm.tb.formDate", max:todayISO()})}${field("tb-npi","NPI (if applicable)",{bind:"imm.tb.npi"})}</div><h3>Signature</h3>${S.signatures.tb ? `<p class="ok">Signed by <strong>${esc(S.signatures.tb.signedBy)}</strong> at <time datetime="${esc(S.signatures.tb.signedAt)}">${esc(S.signatures.tb.signedAt)}</time></p><p><button class="btn" type="button" data-action="clear-sig" data-id="tb">Sign again</button></p>` : padHtml("tb")+`<p><button class="btn primary" type="button" data-action="sign" data-id="tb">Sign</button></p>`}<footer>${esc(form.footer)}</footer></section>`;
 }
 function renderDocuments(){
   const r = req();
@@ -269,6 +292,19 @@ function sync(){
   if (selectedRole) S.role = selectedRole.value;
 }
 function setPath(path, value){const parts=path.split("."); let obj=S; for(let i=0;i<parts.length-1;i++){ if(obj[parts[i]]==null) obj[parts[i]]=/^\d+$/.test(parts[i+1])?[]:{}; obj=obj[parts[i]]; } obj[parts[parts.length-1]] = value;}
+function tbErrors(errs){
+  const state = S.imm.tb || {};
+  const symptoms = S.tbSymptoms || {};
+  const form = SUMMIT_CONFIG.tbForm;
+  const anyYes = form.symptoms.some((_, i) => symptoms[i]==="Yes");
+  const baseline = state.baseline || (S.applicationType==="initial" ? "test" : "education");
+  if (S.applicationType==="initial" && baseline==="test" && (!(S.docFiles["imm-tb"]||[]).length || !state.date)) errs.push({message:"Upload an IGRA or TST from the past 12 months and enter the test date."});
+  if (S.applicationType==="initial" && baseline==="prior" && !(S.docFiles["imm-tb"]||[]).length) errs.push({message:"Upload the chest X-ray for the prior positive tuberculosis test."});
+  if (!state.reviewed) errs.push({message:"Confirm that you reviewed the tuberculosis education topics."});
+  if (form.symptoms.some((_, i) => symptoms[i]!=="Yes" && symptoms[i]!=="No")) errs.push({message:"Answer yes or no for every tuberculosis symptom."});
+  if (anyYes && !(S.docFiles["tb-review"]||[]).length && !(S.docFiles["imm-tb"]||[]).length) errs.push({message:"A yes answer requires a TB test or chest X-ray upload."});
+  if (!state.titleRole || !state.formDate || state.formDate > todayISO() || !S.signatures.tb) errs.push({message:"Complete the tuberculosis acknowledgment: print name, title, date, and signature."});
+}
 function validate(id){
   const r = req();
   const errs = [];
@@ -278,7 +314,7 @@ function validate(id){
   if (id==="privileges") { if(r.privilegeMode==="request" && role().privilegeForm!=="first_assist" && !S.privileges.length) errs.push({message:"Request at least one privilege."}); if(r.privilegeMode==="add-remove" && !Object.keys(S.actions).some(k=>S.actions[k]==="add"||S.actions[k]==="remove")) errs.push({message:"Mark at least one privilege to add or remove."}); if(!S.signatures.privilege) errs.push({message:"Sign the privilege certification."}); }
   if (id==="job" && !S.signatures.job) errs.push({message:"Sign the job description acknowledgment."});
   if (id==="fluoro" && (!S.fluoroExclusions || !S.signatures.fluoro)) errs.push({message:"Acknowledge the fluoroscopy exclusions and sign."});
-    if (id==="immunizations") { r.immunizations.forEach(imm=>{ const state=S.imm[imm]||{}; const meta=SUMMIT_CONFIG.immunizations.find(i=>i.id===imm); if(meta.declinable && state.choice!=="upload" && state.choice!=="decline") errs.push({message:"Choose a record or a declination for "+meta.label+"."}); else if(state.choice==="decline" && !S.signatures["imm-"+imm]) errs.push({message:"Sign the "+meta.label+" declination."}); else if(state.choice!=="decline" && !(S.docFiles["imm-"+imm]||[]).length) errs.push({message:"Upload "+meta.label+"."}); }); if(!S.signatures.health_status) errs.push({message:"Sign the health status attestation."}); }
+    if (id==="immunizations") { r.immunizations.forEach(imm=>{ if(imm==="tb"){ tbErrors(errs); return; } const state=S.imm[imm]||{}; const meta=SUMMIT_CONFIG.immunizations.find(i=>i.id===imm); if(meta.declinable && state.choice!=="upload" && state.choice!=="decline") errs.push({message:"Choose a record or a declination for "+meta.label+"."}); else if(state.choice==="decline" && imm==="flu" && (!state.educated || !state.questionsAnswered || !state.mask || !state.reason || !String(state.reasonText||"").trim())) errs.push({message:"Complete the influenza education, reason, and acknowledgments before signing the declination."}); else if(state.choice==="decline" && !S.signatures["imm-"+imm]) errs.push({message:"Sign the "+meta.label+" declination."}); else if(state.choice!=="decline" && !(S.docFiles["imm-"+imm]||[]).length) errs.push({message:"Upload "+meta.label+"."}); else if(imm==="flu" && state.choice==="upload" && !fluDateOk_(state.date, todayISO())) errs.push({message: fluSeasonInfo_(todayISO()).inSeason ? "The influenza date must be in the current season, on or after October 1." : "Before October 1, the influenza date must be from the previous season (October 1 through March 31)."}); }); if(!S.signatures.health_status) errs.push({message:"Sign the health status attestation."}); }
   if (id==="documents") { r.documents.forEach(doc=>{ if(doc.mode==="required" && !(S.docFiles[doc.id]||[]).length) errs.push({message:"Upload "+SUMMIT_CONFIG.docs[doc.id].label+"."}); if(doc.mode==="ifHeld" && !(S.docMeta[doc.id]&&S.docMeta[doc.id].held)) errs.push({message:"Say whether you hold "+SUMMIT_CONFIG.docs[doc.id].label+"."}); }); if(S.applicationType==="document_update" && !r.documents.some(doc=>S.docMeta[doc.id]&&S.docMeta[doc.id].selected && (S.docFiles[doc.id]||[]).length)) errs.push({message:"Update at least one document."}); if(S.applicationType==="document_update" && !S.signatures.document_update) errs.push({message:"Sign the document update certification."}); }
   if (id==="questionnaire") { if(SUMMIT_CONFIG.healthQuestions.some(q=>!(S.questions[q.id]&&S.questions[q.id].answer))) errs.push({message:"Answer every health question."}); if(!S.signatures.questionnaire) errs.push({message:"Sign the health questionnaire."}); }
   if (id==="agreements") { const earlier={privilege:1,job:1,fluoro:1,health_status:1,questionnaire:1,specimen:1,caqh:1,resignation:1,document_update:1}; r.signatures.filter(sig=>!earlier[sig]).forEach(sig=>{ if(!S.signatures[sig]) errs.push({message:"Sign "+sig+"."}); }); if((S.applicationType==="initial"||S.applicationType==="reappointment") && !S.bylawsRead) errs.push({message:"Confirm that you have read the bylaws."}); }
@@ -334,8 +370,13 @@ async function payload(){
   const immunizations = [];
   for (const id of (r&&r.immunizations)||[]) {
     const state = S.imm[id]||{};
+    if (id==="tb") {
+      const symptoms = SUMMIT_CONFIG.tbForm.symptoms.map((text, i) => ({text, answer:(S.tbSymptoms||{})[i]||""}));
+      immunizations.push({id, choice: S.applicationType==="initial" ? (state.baseline||"test") : "education", date: state.date||"", files: await filesOf("imm-tb"), reviewFiles: await filesOf("tb-review"), reviewed: !!state.reviewed, symptoms, printName: S.drafts.tb||"", titleRole: state.titleRole||"", formDate: state.formDate||"", npi: state.npi||"", signature: S.signatures.tb||null});
+      continue;
+    }
     const declined = state.choice==="decline";
-    immunizations.push({id, choice: declined?"decline":"upload", date: state.date||"", signature: declined? S.signatures["imm-"+id] : null, files: declined?[]: await filesOf("imm-"+id)});
+    immunizations.push({id, choice: declined?"decline":"upload", date: declined?"":(state.date||""), educated:!!state.educated, questionsAnswered:!!state.questionsAnswered, maskAcknowledged:!!state.mask, reason:state.reason||"", reasonText:state.reasonText||"", questionsForSummit:state.questionsForSummit||"", signature: declined? S.signatures["imm-"+id] : null, files: declined?[]: await filesOf("imm-"+id)});
   }
   const signatures = {};
   Object.keys(S.signatures).forEach(id => { if (id.indexOf("imm-")===0) return; signatures[id] = Object.assign({}, S.signatures[id]); });
@@ -396,6 +437,10 @@ document.addEventListener("change", e => {
   if (el.id==="privacy-ack") S.privacyAcceptedAt = el.checked ? (S.privacyAcceptedAt||new Date().toISOString()) : "";
   if (el.id==="bylaws-read") S.bylawsRead = el.checked;
   if (el.id==="specimen-changed") { S.specimenChanged=el.checked; render(); }
+  if (el.id==="flu-edu" || el.id==="flu-asked" || el.id==="flu-mask") { const key = el.id==="flu-edu" ? "educated" : el.id==="flu-asked" ? "questionsAnswered" : "mask"; S.imm.flu = Object.assign({}, S.imm.flu, {[key]: el.checked}); }
+  if (el.id==="tb-reviewed") S.imm.tb = Object.assign({}, S.imm.tb, {reviewed: el.checked});
+  if (el.name==="tb-baseline") { S.imm.tb = Object.assign({}, S.imm.tb, {baseline: el.value}); render(); return; }
+  if (el.name && el.name.indexOf("tb-sx-")===0) { S.tbSymptoms = Object.assign({}, S.tbSymptoms); S.tbSymptoms[el.dataset.index] = el.value; render(); return; }
   if (el.id==="fluoro-exclusions") S.fluoroExclusions=el.checked;
   if (el.id==="resign-ack") S.resignation.acknowledged=el.checked;
   if (el.name==="scope") { S.resignation.scope=el.value; render(); }

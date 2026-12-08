@@ -4,7 +4,7 @@
  * Script Properties: see SETUP.md. Do not put secrets in this file.
  */
 /* exported doGet, doPost, setup, runQueuedChecks, refreshLeieMonthly, rescreenActiveMonthly */
-/* global SUMMIT_CONFIG, requirementsFor */
+/* global SUMMIT_CONFIG, requirementsFor, fluSeasonInfo_, fluDateOk_ */
 "use strict";
 
 var DEFAULT_MAX_FILE = 4 * 1024 * 1024;
@@ -199,7 +199,7 @@ function validateSubmission_(contents, cfg) {
   cleanTypeFields_(data, req, type.id, role, cfg, errors);
   var privileges = cleanPrivileges_(data, role, req, errors);
   var documents = cleanDocuments_(data.documents, req, role, cfg, errors, { count: 0, bytes: 0 });
-  var immunizations = cleanImmunizations_(data.immunizations, req, personal, cfg, errors, documents.bag);
+  var immunizations = cleanImmunizations_(data.immunizations, req, personal, type.id, cfg, errors, documents.bag);
   var references = cleanReferences_(data.references, req, errors);
   var questions = cleanQuestions_(data.questions, req, personal, cfg, errors, documents.bag);
   var signatures = cleanSignatures_(data.signatures, req, personal, cfg, errors, documents.bag);
@@ -386,7 +386,7 @@ function cleanDocuments_(raw, req, role, cfg, errors, bag) {
   return { list: list, bag: bag };
 }
 
-function cleanImmunizations_(raw, req, personal, cfg, errors, bag) {
+function cleanImmunizations_(raw, req, personal, applicationType, cfg, errors, bag) {
   if (!req.immunizations.length) return [];
   var byId = {};
   if (Array.isArray(raw)) raw.forEach(function (item) { if (item && item.id) byId[item.id] = item; });
@@ -395,21 +395,64 @@ function cleanImmunizations_(raw, req, personal, cfg, errors, bag) {
     var imm = null;
     SUMMIT_CONFIG.immunizations.forEach(function (item) { if (item.id === id) imm = item; });
     var incoming = byId[id] || {};
+    if (id === "tb") return cleanTb_(incoming, personal, applicationType, cfg, errors, bag);
     var choice = incoming.choice === "decline" ? "decline" : (incoming.choice === "upload" ? "upload" : "");
     if (!choice) errors.push("Complete " + imm.label + ".");
     if (choice === "decline" && !imm.declinable) errors.push(imm.label + " cannot be declined.");
     if (choice === "decline") {
+      var fluDecline = id === "flu" ? cleanFluDecline_(incoming, errors) : null;
       var signature = cleanDrawn_(incoming.signature, personal, cfg, imm.label + " declination", errors, bag, false);
-      return { id: id, label: imm.label, choice: "decline", date: "", signature: signature, files: [] };
+      return { id: id, label: imm.label, choice: "decline", date: "", signature: signature, files: [], fluDecline: fluDecline };
     }
     var files = cleanFiles_(incoming.files || [], {}, imm.label, cfg, errors, bag);
     if (choice === "upload" && !files.length) errors.push("Upload a record for " + imm.label + ".");
     var date = clip_(incoming.date, 10);
-    if (imm.needsDate && (choice === "upload") && (!isoDateOk_(date) || date > cfg.today || date < earliest)) {
+    if (id === "flu" && choice === "upload" && !fluDateOk_(date, cfg.today)) {
+      errors.push(fluSeasonInfo_(cfg.today).inSeason ? "The influenza date must be in the current season, on or after October 1." : "Before October 1, the influenza date must be from the previous season (October 1 through March 31).");
+    } else if (imm.needsDate && choice === "upload" && id !== "flu" && (!isoDateOk_(date) || date > cfg.today || date < earliest)) {
       errors.push(imm.label + " must be dated within the past 12 months.");
     }
-    return { id: id, label: imm.label, choice: "upload", date: imm.needsDate ? date : "", signature: null, files: files };
+    return { id: id, label: imm.label, choice: "upload", date: imm.needsDate ? date : "", signature: null, files: files, fluDecline: null };
   });
+}
+
+function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
+  var form = SUMMIT_CONFIG.tbForm;
+  var baseline = incoming.choice === "prior" ? "prior" : (incoming.choice === "education" ? "education" : "test");
+  var files = cleanFiles_(incoming.files || [], {}, "Tuberculosis record", cfg, errors, bag);
+  var reviewFiles = cleanFiles_(incoming.reviewFiles || [], {}, "TB test or chest X-ray", cfg, errors, bag);
+  var date = clip_(incoming.date, 10);
+  if (applicationType === "initial" && baseline === "test" && (!files.length || !isoDateOk_(date) || date > cfg.today || date < addMonthsIso_(cfg.today, -12))) {
+    errors.push("Upload an IGRA or TST from the past 12 months and enter the test date.");
+  }
+  if (applicationType === "initial" && baseline === "prior" && !files.length) errors.push("Upload the chest X-ray for the prior positive tuberculosis test.");
+  if (incoming.reviewed !== true) errors.push("Confirm that you reviewed the tuberculosis education topics.");
+  var symptoms = Array.isArray(incoming.symptoms) ? incoming.symptoms : [];
+  var answers = [];
+  var anyYes = false;
+  form.symptoms.forEach(function (text) {
+    var found = null;
+    symptoms.forEach(function (item) { if (item && item.text === text) found = item; });
+    var answer = found && (found.answer === "Yes" || found.answer === "No") ? found.answer : "";
+    if (!answer) errors.push("Answer yes or no: " + text);
+    if (answer === "Yes") anyYes = true;
+    answers.push({ text: text, answer: answer });
+  });
+  if (anyYes && !files.length && !reviewFiles.length) errors.push("A yes answer requires a TB test or chest X-ray upload.");
+  var signature = cleanDrawn_(incoming.signature, personal, cfg, "Tuberculosis acknowledgment", errors, bag, false);
+  if (!clip_(incoming.titleRole, 80) || !isoDateOk_(incoming.formDate) || incoming.formDate > cfg.today) errors.push("Enter your title and the date on the tuberculosis acknowledgment.");
+  return { id: "tb", label: "Tuberculosis", choice: baseline, date: date, files: files.concat(reviewFiles), reviewed: incoming.reviewed === true, symptoms: answers, reviewNeeded: anyYes, printName: clip_(incoming.printName, 120), titleRole: clip_(incoming.titleRole, 80), formDate: clip_(incoming.formDate, 10), npi: clip_(incoming.npi, 10), signature: signature, fluDecline: null };
+}
+
+function cleanFluDecline_(incoming, errors) {
+  var reasons = ["medical contraindication", "religious", "personal", "other"];
+  var reason = clip_(incoming.reason, 40);
+  var reasonText = clip_(incoming.reasonText, 2000);
+  if (incoming.educated !== true || incoming.questionsAnswered !== true || incoming.maskAcknowledged !== true) {
+    errors.push("Complete the influenza education acknowledgments before signing the declination.");
+  }
+  if (reasons.indexOf(reason) === -1 || !reasonText) errors.push("Choose a reason for the influenza declination and describe it.");
+  return { reason: reason, reasonText: reasonText, questionsForSummit: clip_(incoming.questionsForSummit, 2000), educated: incoming.educated === true, questionsAnswered: incoming.questionsAnswered === true, maskAcknowledged: incoming.maskAcknowledged === true };
 }
 
 function cleanReferences_(raw, req, errors) {
@@ -547,6 +590,7 @@ function persist_(value, cfg) {
     lockDown_(folder);
     try { folder.setShareableByEditors(false); } catch (err) { console.error(err); }
     saveAllFiles_(folder, value);
+    saveTbPdf_(folder, value);
   } catch (err) {
     try { folder.setTrashed(true); } catch (trashErr) { console.error(trashErr); }
     throw err;
@@ -572,7 +616,10 @@ function persist_(value, cfg) {
 
 function saveAllFiles_(folder, value) {
   value.documents.forEach(function (doc) { doc.links = saveFiles_(folder, doc.id, doc.files); });
-  value.immunizations.forEach(function (imm) { imm.links = saveFiles_(folder, imm.id, imm.files); });
+  value.immunizations.forEach(function (imm) {
+    imm.links = saveFiles_(folder, imm.id, imm.files);
+    if (imm.signature && imm.signature.drawing) imm.signature.drawingLink = saveFiles_(folder, "signature-" + imm.id, [imm.signature.drawing])[0] || "";
+  });
   value.questions.forEach(function (question) { question.links = saveFiles_(folder, question.id, question.files); });
   if (value.caqh && value.caqh.file) value.caqh.link = saveFiles_(folder, "caqh", [value.caqh.file])[0] || "";
   Object.keys(value.signatures).forEach(function (id) {
@@ -582,6 +629,105 @@ function saveAllFiles_(folder, value) {
     if (signature.initials) signature.initialsLink = saveFiles_(folder, "initials-specimen", [signature.initials])[0] || "";
   });
   if (value.caqh && value.caqh.drawing) value.caqh.drawingLink = saveFiles_(folder, "signature-caqh", [value.caqh.drawing])[0] || "";
+}
+
+function saveTbPdf_(folder, value) {
+  var tb = null;
+  value.immunizations.forEach(function (imm) { if (imm.id === "tb") tb = imm; });
+  if (!tb) return;
+  var form = SUMMIT_CONFIG.tbForm;
+  var lines = [form.title, form.citation, ""];
+  if (value.applicationType === "initial") {
+    lines.push(tb.choice === "prior" ? "Baseline: prior positive tuberculosis test, with a chest X-ray." : "Baseline: IGRA or TST dated " + (tb.date || "") + ".");
+    lines.push("");
+  }
+  lines.push("Education Topics Reviewed");
+  form.topics.forEach(function (row) {
+    lines.push(row.topic);
+    lines.push(row.points);
+  });
+  lines.push(tb.reviewed ? "Education topics reviewed: yes" : "Education topics reviewed: no");
+  lines.push("");
+  lines.push(form.questionnaireLabel);
+  lines.push(form.instruction);
+  lines.push(form.prompt);
+  (tb.symptoms || []).forEach(function (item) { lines.push((item.answer || "") + " — " + item.text); });
+  lines.push(form.yesInstruction);
+  if (tb.reviewNeeded) lines.push("TB review needed");
+  lines.push("");
+  lines.push("Acknowledgment: " + form.acknowledgment);
+  lines.push("Print Name: " + (tb.printName || ""));
+  lines.push("Title / Role: " + (tb.titleRole || ""));
+  lines.push("Date: " + (tb.formDate || ""));
+  lines.push("NPI (if applicable): " + (tb.npi || ""));
+  lines.push("Signature: " + (tb.signature && tb.signature.signedBy ? tb.signature.signedBy + " at " + tb.signature.signedAt : ""));
+  var blob = Utilities.newBlob(simplePdf_(lines, form.footer), "application/pdf", "Annual TB Education Acknowledgment.pdf");
+  var created = folder.createFile(blob);
+  lockDown_(created);
+  tb.pdfLink = created.getUrl();
+}
+
+function simplePdf_(lines, footer) {
+  var wrapped = [];
+  (lines || []).forEach(function (line) {
+    pdfWrap_(line, 92).forEach(function (part) { wrapped.push(part); });
+  });
+  if (!wrapped.length) wrapped.push("");
+  var perPage = 44;
+  var chunks = [];
+  for (var start = 0; start < wrapped.length; start += perPage) chunks.push(wrapped.slice(start, start + perPage));
+  var fontNum = 3 + chunks.length * 2;
+  var contents = chunks.map(function (chunk) {
+    var commands = ["BT", "/F1 10 Tf", "14 TL", "54 748 Td"];
+    chunk.forEach(function (line, index) {
+      if (index) commands.push("T*");
+      commands.push("(" + pdfEscape_(line) + ") Tj");
+    });
+    commands.push("ET");
+    commands.push("BT", "/F1 8 Tf", "54 36 Td", "(" + pdfEscape_(footer) + ") Tj", "ET");
+    return commands.join("\n");
+  });
+  var objs = [];
+  objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+  objs[2] = "<< /Type /Pages /Kids [" + chunks.map(function (_, i) { return (3 + i * 2) + " 0 R"; }).join(" ") + "] /Count " + chunks.length + " >>";
+  chunks.forEach(function (_, i) {
+    var pageNum = 3 + i * 2;
+    objs[pageNum] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents " + (pageNum + 1) + " 0 R /Resources << /Font << /F1 " + fontNum + " 0 R >> >> >>";
+    objs[pageNum + 1] = "<< /Length " + contents[i].length + " >>\nstream\n" + contents[i] + "\nendstream";
+  });
+  objs[fontNum] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  var out = "%PDF-1.4\n";
+  var xref = [];
+  for (var n = 1; n <= fontNum; n++) {
+    xref[n] = out.length;
+    out += n + " 0 obj\n" + objs[n] + "\nendobj\n";
+  }
+  var xrefPos = out.length;
+  out += "xref\n0 " + (fontNum + 1) + "\n0000000000 65535 f \n";
+  for (var i = 1; i <= fontNum; i++) {
+    var pos = String(xref[i]);
+    out += "0000000000".slice(pos.length) + pos + " 00000 n \n";
+  }
+  out += "trailer << /Size " + (fontNum + 1) + " /Root 1 0 R >>\nstartxref\n" + xrefPos + "\n%%EOF\n";
+  return out;
+}
+
+function pdfEscape_(text) {
+  return String(text || "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)").replace(/\u2013/g, "\\226").replace(/\u2014/g, "\\227");
+}
+
+function pdfWrap_(text, width) {
+  var words = String(text || "").split(/\s+/);
+  var lines = [];
+  var line = "";
+  words.forEach(function (word) {
+    if (!word) return;
+    var next = line ? line + " " + word : word;
+    if (next.length > width && line) { lines.push(line); line = word; }
+    else line = next;
+  });
+  if (line || !lines.length) lines.push(line);
+  return lines;
 }
 
 function saveFiles_(folder, id, files) {
@@ -650,7 +796,11 @@ function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
   row.Schools = p.schools.map(function (school) { return school.label + ": " + school.name + " (" + school.year + ")"; }).join("\n");
   row["Privileges Requested"] = privilegeText_(value);
   row["Other Procedures"] = value.otherProcedures;
-  row.Immunizations = value.immunizations.map(function (imm) { return imm.label + " | " + imm.choice + (imm.date ? " | " + imm.date : ""); }).join("\n");
+  row.Immunizations = value.immunizations.map(function (imm) {
+    var extra = imm.fluDecline ? " | " + imm.fluDecline.reason + " | " + imm.fluDecline.reasonText + (imm.fluDecline.questionsForSummit ? " | Questions: " + imm.fluDecline.questionsForSummit : "") : "";
+    if (imm.id === "tb" && imm.reviewNeeded) extra += " | TB review needed";
+    return imm.label + " | " + imm.choice + (imm.date ? " | " + imm.date : "") + extra;
+  }).join("\n");
   row.Documents = value.documents.map(function (doc) { return doc.label + (doc.expires ? " expires " + doc.expires : "") + (doc.held === "no" ? " | not held" : ""); }).join("\n");
   row.References = value.references.map(function (ref) { return ref.name + ", " + ref.email; }).join("\n");
   row["Health Questionnaire"] = value.questions.map(function (q) { return q.answer + " — " + q.text + (q.explanation ? " " + q.explanation : ""); }).join("\n");
@@ -690,7 +840,12 @@ function expirationRows_(value) {
   if (value.personal.malpracticeExp) add("Malpractice policy", value.personal.malpracticeExp, value.personal.malpracticeCarrier);
   value.immunizations.forEach(function (imm) {
     if (imm.id === "tb" && imm.date) add("Tuberculosis test due", addMonthsIso_(imm.date, 12), "Test date " + imm.date);
-    if (imm.id === "flu" && imm.choice === "upload" && imm.date) add("Influenza due", addMonthsIso_(imm.date, 12), "Given " + imm.date);
+    if (imm.id === "tb" && imm.formDate) add("Annual TB education due", addMonthsIso_(imm.formDate, 12), imm.reviewNeeded ? "TB review needed" : "Education acknowledgment");
+    if (imm.id === "flu") {
+      var season = fluSeasonInfo_(Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd"));
+      if (imm.choice === "upload" && imm.date) add("Influenza due", season.vaccineDue, "Given " + imm.date);
+      if (imm.choice === "decline") add("Influenza declination due", season.declinationDue, "Declination for the current season only");
+    }
   });
   return rows;
 }
@@ -761,6 +916,14 @@ function sendNotice_(cfg, value, folderUrl, receivedDisplay) {
     "DEA: " + prep.DEA,
     "Schools: " + prep.Schools
   ];
+  value.immunizations.forEach(function (imm) {
+    if (imm.id !== "flu" || imm.choice !== "decline" || !imm.fluDecline) return;
+    lines.push("", "Influenza declination: " + imm.fluDecline.reason + " — " + imm.fluDecline.reasonText);
+    lines.push("Questions for Summit: " + (imm.fluDecline.questionsForSummit || "(none)"));
+  });
+  value.immunizations.forEach(function (imm) {
+    if (imm.id === "tb" && imm.reviewNeeded) lines.push("", "TB review needed: a symptom or exposure answer was yes.");
+  });
   MailApp.sendEmail({ to: cfg.notify, subject: oneLine_(value.reference + " " + value.typeLabel + " — " + value.personal.lastName), body: lines.join("\n"), replyTo: value.personal.email });
 }
 
@@ -1042,6 +1205,9 @@ function signatureLog_(value) {
     lines.push(signatureLabel_(id) + " | " + signature.signedBy + " | " + signature.signedAt + " | IP unavailable");
   });
   if (value.caqh && value.caqh.signedAt) lines.push("CAQH | " + value.caqh.signedBy + " | " + value.caqh.signedAt + " | IP unavailable");
+  value.immunizations.forEach(function (imm) {
+    if (imm.signature && imm.signature.signedAt) lines.push(imm.label + " acknowledgment | " + imm.signature.signedBy + " | " + imm.signature.signedAt + " | IP unavailable");
+  });
   return lines.join("\n");
 }
 

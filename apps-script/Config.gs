@@ -1,14 +1,15 @@
 /* Shared credentialing rules for the static page and Apps Script.
    Keep this file identical to apps-script/Config.gs. */
+var APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxbZ3tHnBDAQ-X_SyLIdYaeH57ntZK3nSavI56YV8AXzUVNKn4ExEVRF6mpl_Y-jP_8Sw/exec";
 var SUMMIT_CONFIG = {
   immunizations: [
     { id: "hbv", label: "Hepatitis B", declinable: true, needsDate: false, hint: "Vaccine series or a positive titer. A signed declination is accepted." },
     { id: "mmr", label: "MMR (measles, mumps, rubella)", declinable: false, needsDate: false, hint: "Two doses, a positive titer, or a physician note of contraindication." },
     { id: "varicella", label: "Varicella", declinable: false, needsDate: false, hint: "Two doses, a positive titer, or a physician note of contraindication." },
     { id: "tdap", label: "Tdap (tetanus, diphtheria, pertussis)", declinable: false, needsDate: false, hint: "A Tdap record, or a physician note of contraindication." },
-    { id: "flu", label: "Influenza", declinable: true, needsDate: true, dateLabel: "Date given", hint: "A dose dated within the past 12 months, or a signed declination." },
+    { id: "flu", label: "Influenza", declinable: true, needsDate: true, dateLabel: "Date given", hint: "The flu season runs October 1 through March 31. The current season's vaccine is due by October 31. Enter a date in the current season, or, before October 1, a date from the previous season." },
     { id: "covid", label: "COVID-19", declinable: true, needsDate: false, hint: "A vaccination record, or a signed declination." },
-    { id: "tb", label: "Tuberculosis test", declinable: false, needsDate: true, dateLabel: "Test date", hint: "A PPD or IGRA dated within the past 12 months. This cannot be declined." }
+    { id: "tb", label: "Tuberculosis", declinable: false, needsDate: true, dateLabel: "Test date", hint: "Initial appointment: IGRA or TST within 12 months, or a prior positive test with a chest X-ray. Then the annual education acknowledgment. Reappointment uses the annual education form instead of a repeat test." }
   ],
   healthQuestions: [
     { id: "q1", text: "Have you had any malpractice claims or suits in the past 10 years?" },
@@ -431,6 +432,64 @@ function renewableDocs_(role) {
   if (role.malpractice) known.malpractice = true;
   if (role.requiredDocs.indexOf("bls") !== -1) known.bls = true;
   return RENEWABLE_DOCS.filter(function (id) { return known[id]; });
+}
+
+function fluSeasonInfo_(today) {
+  var parts = String(today || "").split("-");
+  var year = Number(parts[0]);
+  var month = Number(parts[1]);
+  var inSeason = month >= 10 || month <= 3;
+  var seasonStartYear = month >= 10 ? year : year - 1;
+  if (inSeason) {
+    return {
+      inSeason: true,
+      seasonStartYear: seasonStartYear,
+      minDate: seasonStartYear + "-10-01",
+      maxDate: today,
+      vaccineDue: (seasonStartYear + 1) + "-10-31",
+      declinationDue: (seasonStartYear + 1) + "-10-31"
+    };
+  }
+  return {
+    inSeason: false,
+    seasonStartYear: seasonStartYear,
+    minDate: (year - 1) + "-10-01",
+    maxDate: year + "-03-31",
+    vaccineDue: year + "-10-31",
+    declinationDue: (year + 1) + "-10-31"
+  };
+}
+
+SUMMIT_CONFIG.tbForm = {
+  title: "ANNUAL TB EDUCATION & ACKNOWLEDGMENT",
+  citation: "Per CDC 2019 MMWR 68:439–443 & Nevada NAC 441A.375 — Annual education required in lieu of repeat TB testing",
+  topics: [
+    { topic: "What Is TB?", points: "Airborne bacterial infection (M. tuberculosis) spread by coughing, speaking, or sneezing from an active case." },
+    { topic: "Latent vs. Active", points: "Latent (LTBI): inactive, not contagious. Active: symptomatic and contagious — requires immediate evaluation." },
+    { topic: "Risk Factors", points: "TB exposure; travel to high-prevalence countries; immunocompromised status (HIV, diabetes, steroids)." },
+    { topic: "Signs & Symptoms", points: "Cough 3+ weeks, hemoptysis, chest pain, night sweats, unexplained weight loss, fever, or fatigue." },
+    { topic: "Exposure & Reporting", points: "Report any known TB exposure or symptoms to your supervisor immediately. Post-exposure testing will be arranged." },
+    { topic: "Infection Control", points: "Summit ASC maintains airborne precautions and ventilation controls. Do not report to work with TB symptoms." }
+  ],
+  questionnaireLabel: "Signs & Symptoms Questionnaire",
+  instruction: "Answer YES or NO. If YES to any item, notify your supervisor before signing.",
+  prompt: "In the past 12 months, have you experienced any of the following?",
+  yesInstruction: "If YES to any item, notify your supervisor before signing.",
+  symptoms: [
+    "Cough lasting 3 or more weeks",
+    "Coughing blood or blood-tinged sputum",
+    "Unexplained weight loss, night sweats, or persistent fever/chills",
+    "Chest pain or difficulty breathing",
+    "Persistent fatigue without known cause",
+    "Known or suspected exposure to active TB"
+  ],
+  acknowledgment: "I confirm I have received the TB education above, completed the questionnaire truthfully, and understand my obligation to report TB symptoms or known exposure to my supervisor immediately.",
+  footer: "Summit Surgical Center | Confidential — File in Personnel/Credentialing Record | NAC 441A.375 / CDC MMWR 2019"
+};
+
+function fluDateOk_(date, today) {
+  var season = fluSeasonInfo_(today);
+  return !!date && date >= season.minDate && date <= season.maxDate && date <= today;
 }
 
 function unique_(list) {
