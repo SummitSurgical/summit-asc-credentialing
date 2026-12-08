@@ -33,7 +33,7 @@ var APPLICATION_HEADERS = [
   "Signature Log", "Drive Folder URL", "Drive Folder Id", "Notification Email Sent", "Client IP", "Check Payload", "Status",
   "Privilege Review Status", "Medical Director Decision Date", "Governing Body Decision Date",
   "Privileges Approved", "Privileges Denied", "Delineation PDF", "Temporary Privileges Letter", "Appointment Letter", "Combined Credentialing File",
-  "NPI Name Check", "Signed Documents", "Appointment Start", "Appointment End", "Reappraisal Due", "Staff Category", "Engagement"
+  "NPI Name Check", "Signed Documents", "Appointment Start", "Appointment End", "Reappraisal Due", "Staff Category", "Engagement", "Deferral Due", "Last exclusion screen", "Peer Invites Sent"
 ];
 
 var VERIFICATION_HEADERS = [
@@ -68,12 +68,14 @@ var MANUAL_CHECKS = [
 function doGet(e) {
   var params = e && e.parameter ? e.parameter : {};
   if (String(params.action || "") === "npiCheck") return json_(handleNpiCheck_(params));
+  if (String(params.action || "") === "roster-export" || String(params.action || "") === "rebuildFile" || String(params.action || "") === "startReview" || String(params.action || "") === "sendPeerInvites") {
+    if (!adminOk_(params.adminToken)) return json_({ status: "error", message: "The administrator token was not accepted." });
+  }
   if (String(params.action || "") === "roster-export") {
     try {
       var rosterCfg = readConfig_();
       if (rosterCfg.error) return json_(rosterCfg.error);
-      if (!adminOk_(params.adminToken)) return json_({ status: "error", message: "The administrator token was not accepted." });
-      return json_({ status: "ok", message: "The operating room roster will be generated from the Privilege Roster sheet.", title: "Operating Room Surgical Privilege Roster" });
+      return json_(exportRoster_(rosterCfg));
     } catch (err) {
       console.error(err && err.stack ? err.stack : err);
       return json_({ status: "error", message: "The roster could not be exported." });
@@ -81,7 +83,24 @@ function doGet(e) {
   }
   var peerToken = String(params.peer || "").trim();
   if (peerToken) {
-    return json_({ status: "open", message: "Complete the peer evaluation. It is stored with the credentialing file and is not sent to NPDB." });
+    try {
+      var peerCfg = readConfig_();
+      if (peerCfg.error) return json_(peerCfg.error);
+      return json_(peerPayload_(peerCfg, peerToken));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "This peer evaluation link could not be opened." });
+    }
+  }
+  if (String(params.action || "") === "sendPeerInvites") {
+    try {
+      var inviteCfg = readConfig_();
+      if (inviteCfg.error) return json_(inviteCfg.error);
+      return json_(sendPeerInvites_(inviteCfg, String(params.reference || ""), true));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The peer invitations could not be sent." });
+    }
   }
   if (String(params.action || "") === "rebuildFile") {
     try {
@@ -164,6 +183,9 @@ function doPost(e) {
     var preview = null;
     try { preview = JSON.parse(contents); } catch (parseErr) { console.error(parseErr); preview = null; }
     var action = preview && typeof preview.action === "string" ? preview.action : "";
+    if (action === "peer-response") {
+      return json_(savePeerResponse_(cfg, preview));
+    }
     if (action === "review-sign") {
       lock = LockService.getScriptLock();
       try { lock.waitLock(25000); } catch (busy) {
@@ -337,7 +359,7 @@ function validateSubmission_(contents, cfg) {
   cleanTypeFields_(data, req, type.id, role, cfg, errors);
   var privileges = cleanPrivileges_(data, role, req, errors);
   var documents = cleanDocuments_(data.documents, req, role, cfg, errors, { count: 0, bytes: 0 });
-  var immunizations = cleanImmunizations_(data.immunizations, req, personal, type.id, cfg, errors, documents.bag);
+  var immunizations = cleanImmunizations_(data.immunizations, req, personal, type.id, role, cfg, errors, documents.bag);
   var references = cleanReferences_(data.references, req, cfg, errors, documents.bag);
   var questions = cleanQuestions_(data.questions, req, personal, cfg, errors, documents.bag);
   var signatures = cleanSignatures_(data.signatures, req, personal, cfg, errors, documents.bag);
@@ -384,8 +406,10 @@ function cleanPersonal_(raw, role, req, type, cfg, errors) {
     emergencyPhone: clip_(p.emergencyPhone, 30),
     engagement: clip_(p.engagement, 40), contractReference: clip_(p.contractReference, 80),
     crnaRestrictions: clip_(p.crnaRestrictions, 500), crnaProgramAccreditor: clip_(p.crnaProgramAccreditor, 160),
-    crnaGraduationDate: clip_(p.crnaGraduationDate, 10), stCeHours: clip_(p.stCeHours, 8),
+    crnaGraduationDate: clip_(p.crnaGraduationDate, 10),     stCeHours: clip_(p.stCeHours, 8),
     cstCertified: clip_(p.cstCertified, 8),
+    otherLicenses: clip_(p.otherLicenses, 500), practiceExperience: clip_(p.practiceExperience, 2000),
+    hospitalPrivileges: clip_(p.hospitalPrivileges, 1000),
     schools: [],
     malpracticeCarrier: clip_(p.malpracticeCarrier, 160), malpracticePolicy: clip_(p.malpracticePolicy, 40),
     malpracticeExp: clip_(p.malpracticeExp, 10),
@@ -470,6 +494,11 @@ function cleanTypeFields_(data, req, type, role, cfg, errors) {
     requireText_(clip_(data.personal && data.personal.crnaProgramAccreditor, 160), "Enter the nurse anesthesia program and its accrediting body.", errors);
     if (!isoDateOk_(data.personal && data.personal.crnaGraduationDate)) errors.push("Enter the nurse anesthesia program graduation date.");
   }
+  if (role.group === "Physician" && type === "initial") {
+    requireText_(clip_(data.personal && data.personal.otherLicenses, 500), "List every jurisdiction where you are or were licensed, or enter None.", errors);
+    requireText_(clip_(data.personal && data.personal.practiceExperience, 2000), "Describe your practice experience.", errors);
+    requireText_(clip_(data.personal && data.personal.hospitalPrivileges, 1000), "List the local hospitals where you currently have privileges, or enter None.", errors);
+  }
   if (role.id === "surgical_tech" && (type === "initial" || type === "reappointment")) {
     if (!(Number(data.personal && data.personal.stCeHours) >= 15)) errors.push("Enter at least 15 continuing education hours for the year.");
     if ((data.personal && data.personal.cstCertified) === "no" && !(req.documents || []).some(function (doc) { return doc.id === "competency_eval"; })) {
@@ -524,7 +553,12 @@ function cleanDocuments_(raw, req, role, cfg, errors, bag) {
     var files = Array.isArray(incoming.files) ? incoming.files : [];
     if (needed.mode === "ifHeld") {
       if (held !== "yes" && held !== "no") { errors.push("Say whether you hold " + spec.label + "."); return; }
-      if (held === "no") { list.push({ id: needed.id, label: spec.label, held: "no", number: "", expires: "", files: [] }); return; }
+      if (held === "no") {
+        var notHeldReason = clip_(incoming.notHeldReason, 300);
+        if (needed.id === "nv_pharmacy" && !notHeldReason) errors.push("Enter the reason you do not hold a Nevada State Board of Pharmacy certificate.");
+        list.push({ id: needed.id, label: spec.label, held: "no", number: "", expires: "", files: [], notHeldReason: notHeldReason });
+        return;
+      }
     }
     if (needed.mode === "optional" && !files.length) return;
     if (needed.mode === "update" && !incoming.selected && !files.length) return;
@@ -550,7 +584,7 @@ function cleanDocuments_(raw, req, role, cfg, errors, bag) {
   return { list: list, bag: bag };
 }
 
-function cleanImmunizations_(raw, req, personal, applicationType, cfg, errors, bag) {
+function cleanImmunizations_(raw, req, personal, applicationType, role, cfg, errors, bag) {
   if (!req.immunizations.length) return [];
   var byId = {};
   if (Array.isArray(raw)) raw.forEach(function (item) { if (item && item.id) byId[item.id] = item; });
@@ -559,7 +593,7 @@ function cleanImmunizations_(raw, req, personal, applicationType, cfg, errors, b
     var imm = null;
     SUMMIT_CONFIG.immunizations.forEach(function (item) { if (item.id === id) imm = item; });
     var incoming = byId[id] || {};
-    if (id === "tb") return cleanTb_(incoming, personal, applicationType, cfg, errors, bag);
+    if (id === "tb") return cleanTb_(incoming, personal, applicationType, role, cfg, errors, bag);
     var choice = incoming.choice === "decline" ? "decline" : (incoming.choice === "upload" ? "upload" : "");
     if (!choice) errors.push("Complete " + imm.label + ".");
     if (choice === "decline" && !imm.declinable) errors.push(imm.label + " cannot be declined.");
@@ -594,7 +628,7 @@ function ynAnswers_(expected, incoming, errors) {
   return { answers: answers, anyYes: anyYes };
 }
 
-function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
+function cleanTb_(incoming, personal, applicationType, role, cfg, errors, bag) {
   var form = SUMMIT_CONFIG.tbForm;
   var baseline = incoming.choice === "prior" ? "prior" : (incoming.choice === "education" ? "education" : "test");
   var files = cleanFiles_(incoming.files || [], {}, baseline === "prior" ? "Chest X-ray report" : "Tuberculosis test", cfg, errors, bag);
@@ -615,7 +649,7 @@ function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
     if (!files.length || !isoDateOk_(date) || date > cfg.today || date < addMonthsIso_(cfg.today, -12)) errors.push("Upload an IGRA or TST dated within the past 12 months.");
     if (!result) errors.push("Enter the TB test result.");
     if (testType === "tst" && !/^\d{1,2}$/.test(induration)) errors.push("Enter the TST induration in millimeters.");
-    if (testType === "tst" && incoming.twoStepComplete !== "yes" && incoming.twoStepComplete !== "no") errors.push("Say whether the two-step skin test is complete.");
+    if (testType === "tst" && role && role.group !== "Physician" && incoming.twoStepComplete !== "yes" && incoming.twoStepComplete !== "no") errors.push("Say whether the two-step skin test is complete.");
   }
   if (applicationType === "initial" && baseline === "prior") {
     if (!isoDateOk_(positiveDate) || positiveDate > cfg.today) errors.push("Enter the date of the positive TB test.");
@@ -840,7 +874,6 @@ function persist_(value, cfg) {
   try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
   try { markDraftSubmitted_(cfg, value.clientSubmissionId); } catch (err) { console.error(err); }
   try { scheduleCombinedFile_(value.reference); } catch (err) { console.error(err); }
-  try { sendPeerInvites_(cfg, value); } catch (err) { console.error(err); }
   return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
 }
 
@@ -1077,7 +1110,7 @@ function manualRows_(value) {
   var rows = MANUAL_CHECKS.map(function (check) {
     return {
       "Reference Number": value.reference, "Applicant Name": name, "Role": value.roleLabel, "Check": check,
-      "Applies": appliesManual_(check, value), "Date Checked": "", "Checked By": "", "Result": "", "Details": "", "Source URL": "", "Notes": "Pending"
+      "Applies": appliesManual_(check, value), "Date Checked": "", "Checked By": "", "Result": "", "Details": check === "Malpractice and claims history" ? malpracticeLimitFlag_(value.personal.malpracticePerOccurrence, value.personal.malpracticeAggregate) : "", "Source URL": "", "Notes": "Pending"
     };
   });
   value.immunizations.forEach(function (imm) {
@@ -1843,10 +1876,21 @@ function rateOk_(email) {
   } catch (err) { console.error(err); return true; }
 }
 function sha_(text) {
-  return Utilities.computeDigest(Utilities.Digest.SHA_256, text).map(function (b) {
-    var n = (b + 256) % 256;
-    return (n < 16 ? "0" : "") + n.toString(16);
-  }).join("");
+  try {
+    var digest = Utilities.computeDigest(Utilities.Digest.SHA_256, String(text == null ? "" : text));
+    var out = "";
+    for (var i = 0; i < digest.length; i++) {
+      var n = Number(digest[i]);
+      if (!isFinite(n)) return "";
+      if (n < 0) n += 256;
+      var hex = n.toString(16);
+      out += hex.length < 2 ? "0" + hex : hex;
+    }
+    return out;
+  } catch (err) {
+    console.error(err);
+    return "";
+  }
 }
 function makeReference_(type) {
   var prefix = "SSC";

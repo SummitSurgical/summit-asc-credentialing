@@ -190,6 +190,7 @@ function letterHtml_(model) {
   return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>@page{size:letter;margin:0.7in}body{font:12px/1.45 Georgia,serif;color:#242424}h1{font-size:18px;margin:8px 0}.meta{color:#5c5c5c}table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid #c8bfb6;padding:6px;vertical-align:top;overflow-wrap:anywhere}th{background:#f4ebe6}.sigbox{display:inline-block;width:46%;border:1px solid #c8bfb6;min-height:90px;padding:8px;margin-right:2%}.sign{height:42px}</style></head><body>" +
     "<div>" + SUMMIT_MARK + "</div><p class=\"word\" style=\"letter-spacing:.08em;font-weight:700\">SUMMIT SURGICAL CENTER</p><h1>" + htmlEscape_(template.title) + "</h1><p class=\"meta\">" + htmlEscape_(model.applicant) + (model.credentials ? ", " + htmlEscape_(model.credentials) : "") + "<br>" + htmlEscape_(model.specialty) + "<br>" + htmlEscape_(model.date) + "</p>" +
     body + "<p><strong>Staff category.</strong> " + htmlEscape_(model.specialty) + "</p><p><strong>Dates.</strong> " + htmlEscape_(model.dateLine) + "</p><table><thead><tr><th>Privilege</th><th>Status</th><th>Conditions</th></tr></thead><tbody>" + rows + "</tbody></table>" +
+    (model.kind === "temporary" ? "<div class=\"sigbox\"><strong>" + htmlEscape_(SUMMIT_CONFIG.letterTemplates.administratorLabel) + "</strong><p>" + htmlEscape_(model.administratorSignature && model.administratorSignature.signedBy) + "</p>" + signatureImg_(model.administratorSignature) + "<p>" + htmlEscape_(model.administratorSignature && model.administratorSignature.signedAt) + "</p></div>" : "") +
     "<div class=\"sigbox\"><strong>" + htmlEscape_(SUMMIT_CONFIG.letterTemplates.medicalDirectorLabel) + "</strong><p>" + htmlEscape_(model.mdSignature && model.mdSignature.signedBy) + "</p>" + signatureImg_(model.mdSignature) + "<p>" + htmlEscape_(model.mdSignature && model.mdSignature.signedAt) + "</p></div>" +
     "<div class=\"sigbox\"><strong>" + htmlEscape_(SUMMIT_CONFIG.letterTemplates.governingBodyLabel) + "</strong><p>" + htmlEscape_(model.gbSignature && model.gbSignature.signedBy) + "</p>" + signatureImg_(model.gbSignature) + "<p>" + htmlEscape_(model.gbSignature && model.gbSignature.signedAt) + "</p></div>" +
     "<p class=\"meta\">Summit Surgical Center | " + htmlEscape_((SUMMIT_CONFIG.policy && SUMMIT_CONFIG.policy.accreditorName) || "") + " | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + "</p></body></html>";
@@ -223,7 +224,7 @@ function letterModel_(value, kind, dates, lines, mdSignature, gbSignature) {
     date: dates.appointmentStart || dates.effective || "", dateLine: dateLine, lines: lines,
     reference: value.reference, applicationType: value.typeLabel || value.applicationType, generated: dates.generated || "",
     role: value.role, staffCategory: staffCategoryFor_(value.role), authority: dates.authority || "",
-    mdSignature: mdSignature, gbSignature: gbSignature
+    mdSignature: mdSignature, gbSignature: gbSignature, administratorSignature: dates.administratorSignature || null
   };
 }
 
@@ -250,7 +251,8 @@ function reviewerProps_() {
     mdEmail: String(props.getProperty("MEDICAL_DIRECTOR_EMAIL") || "").trim(),
     gbEmail: String(props.getProperty("GOVERNING_BODY_CHAIR_EMAIL") || "").trim(),
     mdName: String(props.getProperty("MEDICAL_DIRECTOR_NAME") || "").trim(),
-    gbName: String(props.getProperty("GOVERNING_BODY_CHAIR_NAME") || "").trim()
+    gbName: String(props.getProperty("GOVERNING_BODY_CHAIR_NAME") || "").trim(),
+    administratorEmail: String(props.getProperty("ADMINISTRATOR_EMAIL") || "").trim()
   };
 }
 
@@ -264,7 +266,8 @@ function reviewMailSubject_(roleLabel, reference) {
 
 function noticesAfter_(stage, applicationType) {
   var letter = applicationType === "initial" || applicationType === "reappointment";
-  if (stage === "md") return [{ to: "governing", stage: "gb" }];
+  if (stage === "md") return applicationType === "initial" ? [{ to: "administrator", stage: "administrator" }] : [{ to: "governing", stage: "gb" }];
+  if (stage === "administrator") return [{ to: "governing", stage: "gb" }];
   if (stage === "gb") {
     var notes = [{ to: "admin", stage: "delineation" }];
     if (letter) notes.push({ to: "medical", stage: "md_letter" });
@@ -304,14 +307,17 @@ function validateReviewSubmission_(stage, lines, body) {
     if (reviewerBlocked_(body && body.reviewerEmail, body && body.applicantEmail)) errors.push("A reviewer cannot use the applicant's email address.");
   }
   if (stage === "md") {
-    if (!clip_(body && body.mdRecommendation, 40)) errors.push("Enter the Medical Director recommendation.");
-    if (!clip_(body && body.mdRationale, 20)) errors.push("Enter the reason for the Medical Director recommendation.");
+    if (!body || (body.mdRecommendation !== "Accept" && body.mdRecommendation !== "Defer" && body.mdRecommendation !== "Reject")) errors.push("Choose Accept, Defer, or Reject.");
+    if (body && (body.mdRecommendation === "Defer" || body.mdRecommendation === "Reject") && !clip_(body.mdRationale, 20)) errors.push("Enter the reason for a deferral or rejection.");
     if (body && body.needsFluoroReview && body.fluoroscopyReview !== true) errors.push("Confirm the fluoroscopy or radiology qualification review.");
   }
   if (stage === "gb") {
+    if (!body || (body.gbAction !== "accept" && body.gbAction !== "refer")) errors.push("Accept the Medical Director recommendation or refer it back.");
+    if (body && body.gbAction === "refer" && !clip_(body.gbReferReason, 20)) errors.push("Enter the reason for referring the recommendation back.");
     if (body && (body.governingBodyAuthority !== "delegation" && body.governingBodyAuthority !== "meeting")) errors.push("Choose the governing body authority for this decision.");
     if (body && !isoDateOk_(body.authorityDate)) errors.push("Enter the delegation or meeting date.");
   }
+  if (stage === "administrator" && (!body || body.conferenceWithMedicalDirector !== true)) errors.push("Confirm that you conferred with the Medical Director before this grant.");
   if (body && body.needsTempDates && (!isoDateOk_(body.effective) || !isoDateOk_(body.tempEnd) || body.tempEnd < body.effective)) {
     errors.push("Enter a temporary privileges effective date and an end date on or after it.");
   }
@@ -335,10 +341,18 @@ function approvedForLetter_(lines, mdDecisions, gbDecisions) {
 }
 
 function adminOk_(given) {
-  var expected = "";
-  try { expected = PropertiesService.getScriptProperties().getProperty("ADMIN_TOKEN") || ""; } catch (err) { console.error(err); }
-  if (!given || !expected) return false;
-  return sha_(String(given)) === sha_(String(expected));
+  try {
+    var expected = "";
+    try { expected = PropertiesService.getScriptProperties().getProperty("ADMIN_TOKEN") || ""; } catch (err) { console.error(err); return false; }
+    if (!given || !expected) return false;
+    var left = sha_(String(given));
+    var right = sha_(String(expected));
+    if (!left || !right) return false;
+    return left === right;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
 }
 
 function reviewSheet_(cfg) {
@@ -477,18 +491,25 @@ function startReview_(cfg, params) {
   if (!adminOk_(params.adminToken)) return { status: "error", message: "The administrator token was not accepted." };
   var reference = String(params.reference || "").trim();
   if (!reference) return { status: "error", message: "Enter a reference number." };
-  var rows = Object.prototype.hasOwnProperty.call(params, "verificationRows") ? params.verificationRows : loadVerificationRows_(cfg, reference);
-  var peers = Object.prototype.hasOwnProperty.call(params, "peerRows") ? params.peerRows : [];
+  var record = null;
+  try { record = applicationRecord_(cfg, reference); } catch (err) { console.error(err); record = null; }
+  if (!record) return { status: "error", message: "That reference number was not found." };
+  var facts = reviewFactsFromRecord_(record);
+  var rows = loadVerificationRows_(cfg, reference);
+  var peers = loadPeerRows_(cfg, reference);
   var gate = reviewGateFromRows_(rows, peers, {
-    dea: params.dea === true, board: params.board === true,
-    npdbRequired: params.npdbRequired === true || params.npdbRequired === false ? params.npdbRequired === true : npdbRequiredForApplication_(params.applicationType || ""),
-    peerCount: params.peerCount == null ? requiredPeerCount_(cfg, reference) : Number(params.peerCount), checklist: params.checklist || []
+    dea: facts.dea, board: facts.board,
+    npdbRequired: facts.npdbRequired,
+    peerCount: facts.peerCount, checklist: []
   });
   if (gate.missing.length) {
     if (params.override === "yes") {
       if (!clip_(params.overrideReason, 500)) return { status: "error", message: "Enter the reason for overriding the verification gate." };
       auditReview_(cfg, reference, "md", "override " + clip_(params.overrideReason, 300), "");
     } else return { status: "error", message: gate.message, errors: gate.missing };
+  }
+  if (peerInvitesEnabled_() && String(record["Peer Invites Sent"] || "") !== "Yes") {
+    try { sendPeerInvites_(cfg, reference, false); } catch (err) { console.error(err); }
   }
   return beginStage_(cfg, reference, "md");
 }
@@ -504,10 +525,10 @@ function beginStage_(cfg, reference, stage) {
   if (openReview_(cfg, reference, stage)) return { status: "ok", review: "Already waiting on " + stage };
   var token = newToken_();
   writeReviewRow_(cfg, { hash: sha_(token), reference: reference, stage: stage, expires: reviewExpires_(), created: Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd") });
-  var roleLabel = stage === "gb" ? "Governing Body Chair" : (stage === "md_letter" ? "Medical Director appointment letter" : "Medical Director");
-  var email = stage === "gb" ? props.gbEmail : props.mdEmail;
+  var roleLabel = stage === "gb" ? "Governing Body Chair" : (stage === "administrator" ? "Administrator temporary privileges" : (stage === "md_letter" ? "Medical Director appointment letter" : "Medical Director"));
+  var email = stage === "gb" ? props.gbEmail : (stage === "administrator" ? (props.administratorEmail || cfg.notify) : props.mdEmail);
   sendRoleMail_(cfg, email, roleLabel, reference, token, record);
-  var status = stage === "md" ? "Awaiting Medical Director" : (stage === "gb" ? "Awaiting Governing Body" : "Awaiting Medical Director letter");
+  var status = stage === "md" ? "Awaiting Medical Director" : (stage === "administrator" ? "Awaiting Administrator" : (stage === "gb" ? "Awaiting Governing Body" : "Awaiting Medical Director letter"));
   setApplicationCells_(cfg, reference, { "Privilege Review Status": status, Status: stage === "md" ? "Ready for Medical Director review" : record.Status });
   return { status: "ok", review: roleLabel + " email sent" };
 }
@@ -631,7 +652,7 @@ function signReview_(cfg, data) {
   var col = {};
   headers.forEach(function (header, index) { col[String(header)] = index; });
   var signedAt = new Date().toISOString();
-  var stored = JSON.stringify({ decisions: data.decisions || {}, effective: data.effective || "", tempEnd: data.tempEnd || "", appointmentEnd: data.appointmentEnd || "", tempGrants: data.tempGrants || {}, drawing: data.drawing, signedBy: data.signedBy, signedAt: signedAt });
+  var stored = JSON.stringify({ decisions: data.decisions || {}, mdRecommendation: data.mdRecommendation || "", mdRationale: data.mdRationale || "", gbAction: data.gbAction || "", gbReferReason: data.gbReferReason || "", effective: data.effective || "", tempEnd: data.tempEnd || "", appointmentEnd: data.appointmentEnd || "", tempGrants: data.tempGrants || {}, drawing: data.drawing, signedBy: data.signedBy, signedAt: signedAt });
   sheet.getRange(row.row, col.Status + 1).setValue("Signed");
   sheet.getRange(row.row, col["Signed At"] + 1).setValue(signedAt);
   sheet.getRange(row.row, col["Signer Name"] + 1).setValue(clip_(data.signedBy, 120));
@@ -692,9 +713,17 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
   var cells = {};
   if (stage === "md") {
     cells["Medical Director Decision Date"] = day;
-    cells["Privilege Review Status"] = "Awaiting Governing Body";
+    cells["Privilege Review Status"] = snapshot.applicationType === "initial" ? "Awaiting Administrator" : "Awaiting Governing Body";
+    if (data.mdRecommendation === "Defer") cells["Deferral Due"] = deferralDue_(day);
     cells["Privileges Approved"] = approved;
     cells["Privileges Denied"] = denied;
+  }
+  if (stage === "administrator") {
+    cells["Privilege Review Status"] = "Awaiting Governing Body";
+    cells["Temporary Privileges Letter"] = "Administrator signed";
+    try {
+      appendGbMinutes_(cfg, { reference: snapshot.reference, applicant: (snapshot.personal.lastName || "") + ", " + (snapshot.personal.firstName || ""), action: "Temporary privileges granted", recordedAt: when, note: "Granted by the Administrator after conference with the Medical Director. Record at the next Governing Body meeting." });
+    } catch (err) { console.error(err); }
   }
   if (stage === "gb") {
     cells["Governing Body Decision Date"] = day;
@@ -702,6 +731,18 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
     cells.Status = "Governing Body signed";
     cells["Privileges Approved"] = approved;
     cells["Privileges Denied"] = denied;
+    try {
+      syncPrivilegeRoster_(cfg, {
+        type: snapshot.applicationType === "reappointment" ? "reappointment" : (snapshot.applicationType === "change" ? "change" : "initial"),
+        name: (snapshot.personal.lastName || "") + ", " + (snapshot.personal.firstName || ""),
+        role: snapshot.roleLabel, roleId: snapshot.role, reference: snapshot.reference, granted: day, expires: data.appointmentEnd || "",
+        staffCategory: staffCategoryFor_(snapshot.role),
+        lines: privilegeLines_(value).filter(function (line) { return line.mustDecide; }).map(function (line) {
+          var decision = (gbDecisions[line.name] || {});
+          return { name: line.name, action: decision.decision === "deny" ? "remove" : "add", status: decision.decision === "deny" ? "Denied" : "Approved", conditions: (mdDecisions[line.name] || {}).conditions || "" };
+        })
+      });
+    } catch (err) { console.error(err); }
   }
   if (snapshot.applicationType === "initial" && (stage === "md" || stage === "gb")) {
     var dates = reviewDates_("initial", day, { effective: data.effective, tempEnd: data.tempEnd });
@@ -714,7 +755,7 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
     cells["Temporary Privileges Letter"] = stage === "gb" ? "Signed" : "Medical Director signed";
   }
   if (stage === "gb" && (snapshot.applicationType === "initial" || snapshot.applicationType === "reappointment")) {
-    var kind = snapshot.applicationType === "reappointment" ? "reappointment" : "initial";
+    var kind = appointmentLetterKind_(snapshot.role, snapshot.applicationType);
     var end = data.appointmentEnd || reviewDates_(snapshot.applicationType, day, {}).appointmentEnd;
     var letterLines = approvedForLetter_(privilegeLines_(value), mdDecisions, gbDecisions);
     writeLetterPdf_(folder, value, kind, { appointmentStart: day, appointmentEnd: end, generated: when }, letterLines, personFileName_(value, (kind === "reappointment" ? "Reappointment" : "Initial Appointment") + " - Governing Body signed"), null, signatureFromDecision_(gb), when);
@@ -722,7 +763,7 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
   }
   if (stage === "md_letter") {
     var gbSaved = savedDecision_(cfg, snapshot.reference, "gb");
-    var kind2 = snapshot.applicationType === "reappointment" ? "reappointment" : "initial";
+    var kind2 = appointmentLetterKind_(snapshot.role, snapshot.applicationType);
     var finalLines = approvedForLetter_(privilegeLines_(value), (savedDecision_(cfg, snapshot.reference, "md").decisions || {}), (gbSaved.decisions || {}));
     var finalEnd = data.appointmentEnd || gbSaved.appointmentEnd || reviewDates_(snapshot.applicationType, day, {}).appointmentEnd;
     var link = writeLetterPdf_(folder, value, kind2, { appointmentStart: (gbSaved.signedAt || signedAt).slice(0, 10), appointmentEnd: finalEnd, generated: when }, finalLines, personFileName_(value, (kind2 === "reappointment" ? "Reappointment" : "Initial Appointment") + " - Final"), signatureFromDecision_(savedDecision_(cfg, snapshot.reference, "md_letter").signedBy ? savedDecision_(cfg, snapshot.reference, "md_letter") : { signedBy: data.signedBy, signedAt: signedAt, drawing: data.drawing }), signatureFromDecision_(gbSaved), when);
@@ -732,10 +773,15 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
   }
   if (Object.keys(cells).length) setApplicationCells_(cfg, snapshot.reference, cells);
   noticesAfter_(stage, snapshot.applicationType).forEach(function (notice) {
-    if (notice.to === "governing") beginStage_(cfg, snapshot.reference, "gb");
+    if (notice.to === "administrator") beginStage_(cfg, snapshot.reference, "administrator");
+    else if (notice.to === "governing") beginStage_(cfg, snapshot.reference, "gb");
     else if (notice.to === "medical") beginStage_(cfg, snapshot.reference, "md_letter");
     else if (notice.stage === "delineation") {
-      try { mailAdmin_(cfg, snapshot.reference, "The Governing Body Chair signed the delineation.", ""); } catch (err) { console.error(err); }
+      try {
+        var mdSavedNotice = savedDecision_(cfg, snapshot.reference, "md");
+        var reminder = adverseActionNotice_(mdSavedNotice.mdRecommendation, mdSavedNotice.decisions) ? " " + adverseMailSentence_() : "";
+        mailAdmin_(cfg, snapshot.reference, "The Governing Body Chair signed the delineation." + reminder, "");
+      } catch (err) { console.error(err); }
     }
   });
   try { scheduleCombinedFile_(snapshot.reference); } catch (err) { console.error(err); }

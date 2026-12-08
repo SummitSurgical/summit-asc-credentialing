@@ -198,6 +198,7 @@ function renderProfile(){
   }
   if (spec && spec.id==="crna") extra += field("crnaRestrictions","Certificate limits on anesthesia",{required:true, bind:"personal.crnaRestrictions", hint:"Enter None if the certificate is not limited."}) + field("crnaProgramAccreditor","Nurse anesthesia program and accreditor",{required:true, bind:"personal.crnaProgramAccreditor"}) + field("crnaGraduationDate","Graduation date",{required:true, type:"date", bind:"personal.crnaGraduationDate"});
   if (spec && spec.id==="surgical_tech") extra += field("stCeHours","Continuing education hours this year",{required:true, bind:"personal.stCeHours", hint:"At least 15."}) + `<label class="choice"><input id="cst-certified" type="checkbox" ${S.personal.cstCertified==="no"?"":"checked"}> I hold CST certification</label>`;
+  if (spec && spec.group==="Physician" && S.applicationType==="initial") extra += field("otherLicenses","Licensure in every jurisdiction",{required:true, type:"textarea", bind:"personal.otherLicenses", hint:"List every license, or enter None."}) + field("practiceExperience","Practice experience",{required:true, type:"textarea", bind:"personal.practiceExperience"}) + field("hospitalPrivileges","Current privileges at local hospitals",{required:true, type:"textarea", bind:"personal.hospitalPrivileges", hint:"List the hospitals, or enter None. Proof is optional on the documents step."});
   if (S.applicationType==="reappointment") extra += `<label class="choice"><input id="specimen-changed" type="checkbox" ${S.specimenChanged?"checked":""}> My signature specimen has changed since my last appointment.</label>`;
   return shell("Applicant profile", "Use your legal name. Specialty comes from the role you selected.", `<div class="grid">${field("firstName","Legal first name",{required:true, bind:"personal.firstName"})}${field("middleName","Middle name",{bind:"personal.middleName"})}${field("lastName","Legal last name",{required:true, bind:"personal.lastName"})}${field("credentials","Credentials",{required:true, bind:"personal.credentials"})}${field("email","Email",{required:true, type:"email", bind:"personal.email"})}${field("phone","Phone",{required:true, type:"tel", bind:"personal.phone"})}${field("dob","Date of birth",{required:true, type:"date", bind:"personal.dob", max:shift(todayISO(),-216,0), hint:"Used for practitioner matching. This form does not collect a Social Security number."})}${field("otherNames","Other names",{bind:"personal.otherNames", hint:"Optional. Used on the NPDB worksheet if you enter any."})}<div><label for="gender">Sex, optional</label><select id="gender" data-bind="personal.gender"><option value="">Not provided</option>${["Female","Male","Nonbinary","Prefer not to answer"].map(g=>`<option ${S.personal.gender===g?"selected":""}>${g}</option>`).join("")}</select><p class="hint">Optional. Included on the NPDB worksheet only when you answer.</p></div>${extra}</div>`);
 }
@@ -293,7 +294,8 @@ function renderTb(){
   const waiver = S.applicationType!=="initial" ? `<p>${esc(form.waiver)}</p><p>No annual tuberculosis test is required. Complete this education and questionnaire.</p>` : "";
   const questions = showQuestions ? `${waiver}<h3>${esc(form.title)}</h3><p>${esc(form.citation||"")}</p><h3>Education topics reviewed</h3><table id="tb-topics"><thead><tr><th>Topic</th><th>Key points</th></tr></thead><tbody>${topics}</tbody></table><p>Symptoms in the past 12 months. Answer yes or no for each item.</p><p id="tb-instruction"><strong>${esc(form.instruction)}</strong></p><table><thead><tr><th>Item</th><th>Yes</th><th>No</th></tr></thead><tbody>${ynRows(form.questions.slice(0,6), symptoms, "tb-sx", 0)}</tbody></table><table><tbody>${ynRows(form.questions.slice(6), symptoms, "tb-sx", 6)}</tbody></table>${baseline==="prior" ? `<h3>TB risk assessment</h3><table><thead><tr><th>Item</th><th>Yes</th><th>No</th></tr></thead><tbody>${ynRows(form.risks, risks, "tb-risk", 0)}</tbody></table>` : ""}<label class="choice"><input id="tb-education" type="checkbox" ${state.education?"checked":""}> ${esc(form.educationLabel)}</label>${anyYes ? `<div class="error"><p id="tb-yes-notice">${esc(form.yesNotice)}</p>${uploadBlock("tb-review")}<p class="hint">${fileNames("tb-review")}</p></div>` : ""}<p id="tb-acknowledgment">${esc(form.acknowledgment)}</p><div class="grid">${field("name-tb","Print Name",{required:true, bind:"drafts.tb"})}${field("tb-date","Date",{required:true, type:"date", bind:"imm.tb.formDate", max:todayISO()})}</div><h3>Signature</h3>${S.signatures.tb ? `<p class="ok">Signed by <strong>${esc(S.signatures.tb.signedBy)}</strong> at <time datetime="${esc(S.signatures.tb.signedAt)}">${esc(S.signatures.tb.signedAt)}</time></p><p><button class="btn" type="button" data-action="clear-sig" data-id="tb">Sign again</button></p>` : padHtml("tb")+`<p><button class="btn primary" type="button" data-action="sign" data-id="tb">Sign</button></p>`}` : "";
   const heading = S.applicationType==="initial" ? "Tuberculosis test" : form.title;
-  return `<section class="tb-form" aria-labelledby="tb-heading"><h3 id="tb-heading">${esc(heading)}</h3>${baselineHtml}${questions}<footer>${esc(form.footer)}</footer></section>`;
+  const physicianNote = role() && role().group==="Physician" ? `<p>${esc(form.physicianRequirement||"")}</p>` : "";
+  return `<section class="tb-form" aria-labelledby="tb-heading"><h3 id="tb-heading">${esc(heading)}</h3>${physicianNote}${baselineHtml}${questions}<footer>${esc(form.footer)}</footer></section>`;
 }
 function renderDocuments(){
   const r = req();
@@ -311,7 +313,7 @@ function renderDoc(doc){
   const meta = SUMMIT_CONFIG.docs[doc.id];
   const state = S.docMeta[doc.id] || {};
   if (doc.mode==="update") return `<section><label class="choice"><input type="checkbox" data-doc-select="${doc.id}" ${state.selected?"checked":""}> Update ${esc(meta.label)}</label>${state.selected? docFields(doc.id, meta, true):""}</section>`;
-  if (doc.mode==="ifHeld") return `<section><h3>${esc(meta.label)}</h3><label class="choice"><input type="radio" name="held-${doc.id}" value="yes" ${state.held==="yes"?"checked":""}> I hold this</label><label class="choice"><input type="radio" name="held-${doc.id}" value="no" ${state.held==="no"?"checked":""}> I do not hold this</label>${state.held==="yes"?docFields(doc.id, meta, false):""}</section>`;
+  if (doc.mode==="ifHeld") return `<section><h3>${esc(meta.label)}</h3><p class="hint">${esc(meta.hint||"")}</p><label class="choice"><input type="radio" name="held-${doc.id}" value="yes" ${state.held==="yes"?"checked":""}> I hold this</label><label class="choice"><input type="radio" name="held-${doc.id}" value="no" ${state.held==="no"?"checked":""}> I do not hold this</label>${state.held==="yes"?docFields(doc.id, meta, false):(doc.id==="nv_pharmacy"&&state.held==="no"?field("pharmacy-reason","Reason you do not prescribe or dispense",{required:true, bind:"docMeta.nv_pharmacy.notHeldReason"}):"")}</section>`;
   if (doc.mode==="optional") return `<section><h3>${esc(meta.label)} <span class="muted">optional</span></h3><p class="hint">${esc(meta.hint||"")}</p>${docFields(doc.id, meta, false)}</section>`;
   return `<section><h3>${esc(meta.label)}</h3><p class="hint">${esc(meta.hint||"")}</p>${docFields(doc.id, meta, false)}</section>`;
 }
@@ -427,7 +429,7 @@ function tbErrors(errs){
     if (!readyFiles("imm-tb").length || !state.date || state.date < earliest || state.date > todayISO()) errs.push({message:"Upload an IGRA or TST dated within the past 12 months."});
     if (state.result!=="Negative" && state.result!=="Positive") errs.push({message:"Enter the TB test result."});
     if (state.testType==="tst" && !/^\d{1,2}$/.test(String(state.induration||""))) errs.push({message:"Enter the TST induration in millimeters."});
-    if (state.testType==="tst" && state.twoStepComplete!=="yes" && state.twoStepComplete!=="no") errs.push({message:"Say whether the two-step skin test is complete."});
+    if (role() && role().group!=="Physician" && state.testType==="tst" && state.twoStepComplete!=="yes" && state.twoStepComplete!=="no") errs.push({message:"Say whether the two-step skin test is complete."});
   }
   if (S.applicationType==="initial" && baseline==="prior") {
     if (!state.positiveDate || state.positiveDate > todayISO()) errs.push({message:"Enter the date of the positive TB test."});
@@ -491,6 +493,11 @@ function validate(id){
       if (!S.personal.crnaGraduationDate) errs.push({message:"Enter the nurse anesthesia program graduation date."});
     }
     if (role() && role().id==="surgical_tech" && (S.applicationType==="initial" || S.applicationType==="reappointment") && !(Number(S.personal.stCeHours)>=15)) errs.push({message:"Enter at least 15 continuing education hours for the year."});
+    if (role() && role().group==="Physician" && S.applicationType==="initial") {
+      if (!String(S.personal.otherLicenses||"").trim()) errs.push({message:"List every jurisdiction where you are or were licensed, or enter None."});
+      if (!String(S.personal.practiceExperience||"").trim()) errs.push({message:"Describe your practice experience."});
+      if (!String(S.personal.hospitalPrivileges||"").trim()) errs.push({message:"List the local hospitals where you currently have privileges, or enter None."});
+    }
     if (S.applicationType==="reappointment" && !String(S.changesSince||"").trim()) errs.push({message:"Describe changes since the last appointment, or enter None."});
     if (r && r.providerOnFile) {
       if (!String(S.currentProviderName||"").trim()) errs.push({message:"Enter the provider name currently on file at Summit."});
@@ -765,7 +772,7 @@ async function payload(){
     const meta = S.docMeta[doc.id]||{};
     if (doc.mode==="update" && !meta.selected) continue;
     if (doc.mode==="ifHeld" && meta.held!=="yes" && meta.held!=="no") continue;
-    documents.push({id:doc.id, held:meta.held||"", number:meta.number||"", expires:meta.expires||"", schedulesConfirmed:!!meta.schedulesConfirmed, selected:!!meta.selected, files: meta.held==="no"?[]: await filesOf(doc.id)});
+      documents.push({id:doc.id, held:meta.held||"", notHeldReason:meta.notHeldReason||"", number:meta.number||"", expires:meta.expires||"", schedulesConfirmed:!!meta.schedulesConfirmed, selected:!!meta.selected, files: meta.held==="no"?[]: await filesOf(doc.id)});
   }
   const immunizations = [];
   for (const id of (r&&r.immunizations)||[]) {
@@ -1074,8 +1081,8 @@ function reviewHtml(data){
   const letter = data.letter ? `<h3>${esc(data.letter.title)}</h3>${(data.letter.paragraphs||[]).map(p=>`<p>${esc(p)}</p>`).join("")}` : "";
   const files = (data.files||[]).map(file => `<p><button class="btn" type="button" data-review-file="${esc(file.id)}">${esc(file.name)}</button></p>`).join("");
   const locked = data.status === "signed";
-  const mdFields = data.stage === "md" && !locked ? `<h3>Recommendation</h3><label>Recommendation <input id="md-recommendation"></label><label>Reason <textarea id="md-rationale"></textarea></label>` : "";
-  const gbFields = data.stage === "gb" && !locked ? `<h3>Governing body authority</h3><label>Authority <select id="gb-authority"><option value="">Select</option><option value="delegation">Acting under the Governing Body's written delegation</option><option value="meeting">Acting on the Governing Body's action at its meeting</option></select></label><label>Date <input id="authority-date" type="date"></label><label>Minutes reference, optional <input id="minutes-reference"></label>` : "";
+  const mdFields = data.stage === "md" && !locked ? `<h3>Recommendation</h3><label>Recommendation <select id="md-recommendation"><option value="">Select</option><option>Accept</option><option>Defer</option><option>Reject</option></select></label><label>Reason, required for Defer or Reject <textarea id="md-rationale"></textarea></label>` : "";
+  const gbFields = data.stage === "gb" && !locked ? `<h3>Medical Director recommendation</h3><label>Action <select id="gb-action"><option value="">Select</option><option value="accept">Accept the recommendation</option><option value="refer">Refer back with a reason</option></select></label><label>Reason for referring back <textarea id="gb-refer-reason"></textarea></label><h3>Governing body authority</h3><label>Authority <select id="gb-authority"><option value="">Select</option><option value="delegation">Acting under the Governing Body's written delegation</option><option value="meeting">Acting on the Governing Body's action at its meeting</option></select></label><label>Date <input id="authority-date" type="date"></label><label>Minutes reference, optional <input id="minutes-reference"></label>` : "";
   const conflict = locked ? "" : `<label class="choice"><input id="conflict-check" type="checkbox"> I have no financial or personal relationship with this applicant that would affect my review.</label><label>Your email <input id="reviewer-email" type="email"></label>`;
   return `<div class="card"><h2>${esc(data.roleLabel)} review</h2><p>${esc(data.applicant)}${data.credentials?", "+esc(data.credentials):""}</p><p>${esc(data.specialty)} · ${esc(data.applicationType)} · ${esc(data.reference)}</p><p class="hint">This link expires ${esc(data.expires||"")}. ${data.nameHint?"Name on file: "+esc(data.nameHint)+". ":""}Type the name you are signing with.</p>${files?`<h3>Applicant files</h3>${files}`:""}${letter}<table class="review-table"><thead><tr><th>Privilege</th><th>Requested</th><th>Your decision</th><th>${data.stage==="gb"?"Medical Director":""}</th></tr></thead><tbody>${table}</tbody></table>${dates}${term}${mdFields}${gbFields}${conflict}<h3>Signature</h3><label>Typed name <input id="review-name" value=""></label>${locked?`<p class="ok">This step is already signed.</p>`:`${padHtml("review")}<label class="choice"><input id="review-attest" type="checkbox"> I confirm these decisions and this signature are mine.</label><p><button class="btn primary" type="button" id="review-submit">Sign and submit</button></p><div id="review-errors" class="error" hidden></div>`}</div>`;
 }
@@ -1115,6 +1122,8 @@ async function loadReview(token){
       reviewerEmail: (document.getElementById("reviewer-email")||{}).value || "",
       mdRecommendation: (document.getElementById("md-recommendation")||{}).value || "",
       mdRationale: (document.getElementById("md-rationale")||{}).value || "",
+      gbAction: (document.getElementById("gb-action")||{}).value || "",
+      gbReferReason: (document.getElementById("gb-refer-reason")||{}).value || "",
       governingBodyAuthority: (document.getElementById("gb-authority")||{}).value || "",
       authorityDate: (document.getElementById("authority-date")||{}).value || "",
       minutesReference: (document.getElementById("minutes-reference")||{}).value || "",
@@ -1129,8 +1138,42 @@ async function loadReview(token){
     loadReview(token);
   });
 }
+function peerFormHtml(data){
+  const model = (typeof peerFormModel_ === "function") ? null : null;
+  const questions = (data && data.questions) || SUMMIT_CONFIG.peerEvaluation.questions;
+  const scale = (data && data.scale) || SUMMIT_CONFIG.peerEvaluation.scale;
+  const rows = questions.map(question => `<fieldset><legend>${esc(question)}</legend>${scale.map(choice => `<label class="choice"><input type="radio" name="peer-${esc(question)}" value="${esc(choice)}"> ${esc(choice)}</label>`).join("")}</fieldset>`).join("");
+  const recommendation = (data && data.recommendation) || ["Yes", "Yes with reservations", "No"];
+  return `<form class="card" id="peer-form"><h2>Peer evaluation</h2><p>Reference ${esc((data&&data.reference)||"")}. This evaluation covers competence, clinical judgment, technical skill, and professional ethics. It is not sent to the National Practitioner Data Bank.</p>${rows}<fieldset><legend>Recommendation</legend>${recommendation.map(choice => `<label class="choice"><input type="radio" name="peer-recommendation" value="${esc(choice)}"> ${esc(choice)}</label>`).join("")}</fieldset><label>Comments <textarea id="peer-comments"></textarea></label><label>Typed signature <input id="peer-name" autocomplete="name"></label><label>Date <input id="peer-date" type="date"></label><p><button class="btn primary" type="submit">Submit evaluation</button></p><div id="peer-errors" class="error" hidden></div></form>`;
+}
+async function loadPeer(token){
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  let data = { status: "open", questions: SUMMIT_CONFIG.peerEvaluation.questions, scale: SUMMIT_CONFIG.peerEvaluation.scale, recommendation: ["Yes","Yes with reservations","No"] };
+  try {
+    const response = await fetch(APPS_SCRIPT_URL + join + "peer=" + encodeURIComponent(token), {method:"GET", redirect:"follow"});
+    const parsed = JSON.parse(await response.text());
+    if (parsed && parsed.status !== "error") data = parsed;
+    else { document.getElementById("main").innerHTML = `<div class="card"><h2>Peer evaluation</h2><p>${esc((parsed&&parsed.message)||"This link could not be opened.")}</p></div>`; return; }
+  } catch (err) { /* Show the form from the shared questions if the lookup cannot be read yet. */ }
+  document.getElementById("main").innerHTML = peerFormHtml(data);
+  document.getElementById("peer-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const answers = {};
+    SUMMIT_CONFIG.peerEvaluation.questions.forEach(question => {
+      const chosen = document.querySelector('input[name="peer-'+question+'"]:checked');
+      if (chosen) answers[question] = chosen.value;
+    });
+    const recommendation = (document.querySelector('input[name="peer-recommendation"]:checked')||{}).value || "";
+    const result = await postJson({ action: "peer-response", token: token, answers: answers, recommendation: recommendation, comments: (document.getElementById("peer-comments")||{}).value || "", signedBy: (document.getElementById("peer-name")||{}).value || "", signedOn: (document.getElementById("peer-date")||{}).value || "" });
+    const box = document.getElementById("peer-errors");
+    if (!result || result.status !== "saved") { box.hidden = false; box.textContent = (result && (result.errors || [result.message]) || ["The evaluation could not be saved."]).join(" "); return; }
+    document.getElementById("main").innerHTML = `<div class="card"><h2>Peer evaluation received</h2><p>Thank you. Your evaluation is stored with the credentialing file.</p></div>`;
+  });
+}
 (async function boot(){
   const params = new URLSearchParams(location.search);
+  const peerToken = params.get("peer") || "";
+  if (/^[A-Za-z0-9]{32,128}$/.test(peerToken)) { await loadPeer(peerToken); return; }
   const reviewToken = params.get("review") || "";
   if (/^[A-Za-z0-9]{32,128}$/.test(reviewToken)) { await loadReview(reviewToken); return; }
   const resume = params.get("resume") || "";

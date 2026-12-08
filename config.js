@@ -15,7 +15,7 @@ var SUMMIT_CONFIG = {
   healthQuestions: [
     { id: "q1", text: "Have you had any malpractice claims or suits in the past 10 years?" },
     { id: "q2", text: "Have you ever been denied, suspended, limited, or terminated privileges, or been refused renewal of privileges, at any hospital or ambulatory surgery center, or have you resigned or reduced privileges to avoid such action?" },
-    { id: "q3", text: "Have you had a license investigated, disciplined, placed on probation, restricted, or surrendered in any state?" },
+    { id: "q3", text: "Have you been investigated by a licensing board, a narcotics board, the Drug Enforcement Administration, or another agency?" },
     { id: "q4", text: "Has any professional liability insurer ever refused to issue, cancelled, non-renewed, or limited your coverage?" },
     { id: "q5", text: "Have you had a DEA or state controlled-substance registration restricted, suspended, or revoked?" },
     { id: "q6", text: "Have you had a criminal conviction, including a plea of no contest, other than a minor traffic offense?" },
@@ -24,6 +24,7 @@ var SUMMIT_CONFIG = {
     { id: "q9", text: "Do you have a current physical or mental health condition, or substance use, that could affect your ability to practice safely?" },
     { id: "q10", text: "Have you had a lapse in, or loss of, board certification?" },
     { id: "q11", text: "Has any complaint or report of adverse action been filed against you with a professional society, certification body, or occupational board, or with any local, state or national professional society?" },
+    { id: "q12", text: "Has a professional license of yours ever been denied or revoked?" },
     { id: "q_change", applies: ["change"], text: "Since your last appointment, has anything above changed?" }
   ],
   fluoroViews: ["AP", "Lateral", "Oblique", "Spot views"],
@@ -60,7 +61,8 @@ var SUMMIT_CONFIG = {
     nbcrna: { label: "NBCRNA certification", number: true, numberLabel: "NBCRNA certification number", expires: true },
     nccpa: { label: "NCCPA, ANCC, or AANP certification", number: true, numberLabel: "Certification number", expires: true },
     dea: { label: "DEA registration", number: true, numberLabel: "DEA number", expires: true, dea: true, schedules: true, hint: "The certificate must include schedules 2, 2N, 3, 3N, 4, and 5 when this registration is required." },
-    nv_pharmacy: { label: "Nevada Board of Pharmacy registration", number: true, numberLabel: "Nevada Board of Pharmacy number", expires: true },
+    nv_pharmacy: { label: "Nevada State Board of Pharmacy certificate", number: true, numberLabel: "Nevada Board of Pharmacy number", expires: true, hint: "Required for a physician. Choose that you do not hold it, and give the reason, if you do not prescribe or dispense." },
+    hospital_privileges: { label: "Proof of current hospital privileges", hint: "Optional. List the hospitals on your profile. Attach proof if you have it." },
     npi_doc: { label: "NPI confirmation", hint: "NPPES letter or a screenshot of the NPI registry." },
     malpractice: { label: "Malpractice face sheet", hint: "Declarations page showing at least $1,000,000 per occurrence and $3,000,000 aggregate." },
     case_log: { label: "Case log for the past 12 months (24 months for neurosurgery) for physicians and CRNAs" },
@@ -114,11 +116,11 @@ function role_(id, label, group, form, licensee) {
     common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "residency", "board_cert", "nv_md", "npi_doc", "malpractice", "case_log", "bls", "cme"];
     common.optionalDocs = ["fellowship"];
     common.schools = [{ id: "medical_school", label: "Medical school" }, { id: "residency", label: "Residency program" }];
+    common.requiredDocs.push("dea");
+    common.ifHeldDocs.push("nv_pharmacy");
     if (id !== "md_rad") {
-      common.requiredDocs.push("dea", "nv_pharmacy");
       common.acls = "required";
     } else {
-      common.ifHeldDocs.push("dea", "nv_pharmacy");
       common.requiredDocs.push("job_description");
       common.caseLog = false;
       common.requiredDocs = common.requiredDocs.filter(function (docId) { return docId !== "case_log"; });
@@ -203,7 +205,7 @@ SUMMIT_CONFIG.privilegeAttestation = "I certify that I have the training and cur
 SUMMIT_CONFIG.signedDocsVersion = "2026-12-08";
 SUMMIT_CONFIG.signedDocs = {
   esign: { title: "Electronic signature consent", paragraphs: ["I agree to sign electronically under the ESIGN Act, 15 U.S.C. § 7001 and following, and Nevada's Uniform Electronic Transactions Act, NRS Chapter 719. Typing my name and drawing my signature is my signature. The time is recorded when I sign. I can ask for a paper application at admin@summitsurgicalnv.com before I submit. I can print the confirmation page."] },
-  bylaws: { title: "Bylaws agreement", paragraphs: ["I have read the Medical Staff Bylaws and I agree to abide by them."] },
+  bylaws: { title: "Bylaws agreement", paragraphs: ["I agree to abide by the Medical Staff Bylaws and the rules and regulations of Summit Surgical Center."] },
   release: { title: "Authorization, acknowledgement, and release", paragraphs: ["I authorize Summit Surgical Center, its governing body, medical director, credentialing staff and their agents to obtain and review information about my education, training, licensure, certification, competence, ethics, professional liability coverage, claims, privileges at other facilities, disciplinary history, health condition and criminal history, from any source, including the National Practitioner Data Bank, state licensing boards, the Drug Enforcement Administration, and federal exclusion lists, and to interview anyone who may know my qualifications. I release Summit Surgical Center and everyone who acts on its behalf from liability for actions taken in good faith to verify this information, and I release those who give information in good faith. I certify that all information in this application, including every uploaded file, is accurate and complete, and I understand that a false statement or omission is grounds for denial or for revocation of privileges. I will notify Summit in writing within 10 business days of any change. A copy of this authorization is as valid as the original. I agree to follow Summit's Medical Staff Bylaws, rules and policies. My rights to notice, hearing and appeal are those stated in the bylaws."] },
   medicare: { title: "Medicare acknowledgment", paragraphs: ["I acknowledge that Medicare payment to providers is conditioned on claims and the documentation supporting them being accurate, and that falsifying information related to Medicare can result in federal fines and imprisonment."] },
   provider: { title: "Provider attestation", paragraphs: ["I hold an unrestricted Nevada license for this role. I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to practice safely. I will notify Summit in writing within 10 business days of any change to these statements."] },
@@ -233,6 +235,7 @@ SUMMIT_CONFIG.policy = {
   npdbRequiredFor: ["initial", "reappointment"],
   crnaStaffCategory: "Allied health",
   firstAssistStaffCategory: "Allied health",
+  alliedHealthCategoryFinal: true,
   radiologistRole: "Radiologist",
   accreditorName: "AAAHC (Medicare deemed status)",
   bylawsUrl: "",
@@ -262,12 +265,31 @@ SUMMIT_CONFIG.letterTemplates = {
   reviewNote: "DRAFT WORDING FOR ADMIN REVIEW",
   medicalDirectorLabel: "Medical Director (recommendation)",
   governingBodyLabel: "Chair, Governing Body (approval; principal of the licensee, acting under written delegation of the Governing Body)",
+  administratorLabel: "Administrator (grant, after conference with the Medical Director)",
   temporary: {
     title: "Temporary Privileges",
     paragraphs: [
       "Summit Surgical Center grants temporary clinical privileges to the practitioner named above, limited to the procedures marked Granted below.",
       "Temporary privileges begin on the effective date and end on the end date unless Summit withdraws them sooner. They are granted only after Summit reviewed the practitioner's Nevada license, federal exclusion screening, and a written recommendation from the Medical Director.",
-      "Temporary privileges are not an appointment to the medical staff. The practitioner practices under the Medical Staff Bylaws."
+      "Temporary privileges are not an appointment to the medical staff. The practitioner practices under the Medical Staff Bylaws.",
+      "A physician granted temporary privileges remains under the direct supervision of the Medical Director or the Medical Director's designate.",
+      "This grant is considered at the next Governing Body meeting and recorded in the minutes."
+    ]
+  },
+  allied_initial: {
+    title: "Allied Health Clinical Privileges",
+    paragraphs: [
+      "The Governing Body of Summit Surgical Center grants the practitioner named above clinical privileges as an allied health professional. This grant is not an appointment to the medical staff.",
+      "Clinical privileges are granted only for the procedures marked Approved, including any listed conditions. The practitioner will practice within those privileges and within the written guidelines for this role.",
+      "The grant begins on the start date and ends on the end date unless it is resigned or revoked earlier."
+    ]
+  },
+  allied_reappointment: {
+    title: "Allied Health Clinical Privileges",
+    paragraphs: [
+      "The Governing Body of Summit Surgical Center grants the practitioner named above renewed clinical privileges as an allied health professional, following reappraisal of current competence. This grant is not an appointment to the medical staff.",
+      "Clinical privileges are granted only for the procedures marked Approved, including any listed conditions.",
+      "The grant begins on the start date and ends on the end date unless it is resigned or revoked earlier."
     ]
   },
   initial: {
@@ -553,6 +575,7 @@ function requirementsFor(roleId, applicationType, flags) {
     if (roleId === "crna") signatures.push("crna_supervision", "crna_guidelines");
     if (roleId === "surgical_tech" && applicationType === "initial") add("st_ce_record", "required");
     if (roleId === "surgical_tech" && flags.uncertified) add("competency_eval", "required");
+    if (applicationType === "initial" && role.group === "Physician") add("hospital_privileges", "optional");
   }
   if (applicationType === "change" && roleId === "crna") signatures.push("crna_supervision", "crna_guidelines");
   return {
@@ -637,6 +660,7 @@ SUMMIT_CONFIG.tbForm = {
   yesNotice: "A Yes answer requires a TB test or chest X-ray and clinical evaluation before clearance",
   educationLabel: "I received annual TB education",
   waiver: "Summit performs baseline tuberculosis screening at hire. The Medical Director has determined, and documents at least annually, that Summit's risk of exposure is low and warrants a lesser frequency of testing. Annual symptom screening and this education continue each year.",
+  physicianRequirement: "Single step TB skin test is deemed acceptable by the Medical Director due to low likelihood of exposure. An IGRA result is also accepted.",
   cxrNote: "Must be provided within 6 months of starting work.",
   questions: [
     "Cough over 3 weeks",
@@ -668,6 +692,23 @@ function questionsFor_(req) {
     var onlyChange = question.applies && question.applies.length === 1 && question.applies[0] === "change";
     return change ? onlyChange : !onlyChange;
   });
+}
+function medicalStaffRole_(roleId) {
+  var role = SUMMIT_CONFIG.roles[roleId];
+  return !!(role && role.group === "Physician");
+}
+function appointmentLetterKind_(roleId, applicationType) {
+  var allied = !medicalStaffRole_(roleId);
+  if (applicationType === "reappointment") return allied ? "allied_reappointment" : "reappointment";
+  return allied ? "allied_initial" : "initial";
+}
+function bylawsTimeline_(end) {
+  return {
+    reappraisalDue: addDaysIso_(end, -90),
+    governingBodyReviewDue: addDaysIso_(end, -60),
+    reportToMedicalDirectorDue: addDaysIso_(end, -30),
+    medicalDirectorReportDue: addDaysIso_(end, -15)
+  };
 }
 function npdbRequiredForApplication_(applicationType) {
   var policy = SUMMIT_CONFIG.policy || {};

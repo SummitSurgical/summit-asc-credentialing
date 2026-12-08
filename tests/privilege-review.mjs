@@ -54,7 +54,7 @@ const html = context.privilegeFormHtml_(context.privilegeFormModel_(value, { dat
 assert(html.indexOf("size:letter landscape") !== -1, "landscape page");
 assert(html.indexOf("table-header-group") !== -1, "repeating header");
 
-const mdBody = { attested: true, signedBy: "Casey Quinn", drawing: "data:image/png;base64,AAAA", decisions: {}, conflictCheck: true, reviewerEmail: "director@example.com", applicantEmail: "alex@example.com", mdRecommendation: "Recommend approval", mdRationale: "Training and current practice support the request." };
+const mdBody = { attested: true, signedBy: "Casey Quinn", drawing: "data:image/png;base64,AAAA", decisions: {}, conflictCheck: true, reviewerEmail: "director@example.com", applicantEmail: "alex@example.com", mdRecommendation: "Accept", mdRationale: "" };
 lines.filter((line) => line.mustDecide).forEach((line) => { mdBody.decisions[line.name] = { decision: "approve" }; });
 mdBody.needsTempDates = true;
 mdBody.effective = "2026-12-08";
@@ -62,14 +62,14 @@ mdBody.tempEnd = "2027-03-08";
 assert(context.validateReviewSubmission_("md", lines, mdBody).length === 0, "complete MD decisions");
 delete mdBody.decisions[lines.find((line) => line.mustDecide).name];
 assert(context.validateReviewSubmission_("md", lines, mdBody).length > 0, "MD must decide every requested line");
-const gbBody = { attested: true, signedBy: "Jordan Blake", drawing: "data:image/png;base64,AAAA", decisions: {}, needsAppointmentEnd: true, appointmentEnd: "2028-12-08", conflictCheck: true, reviewerEmail: "chair@example.com", applicantEmail: "alex@example.com", governingBodyAuthority: "delegation", authorityDate: "2026-12-01" };
+const gbBody = { attested: true, signedBy: "Jordan Blake", drawing: "data:image/png;base64,AAAA", decisions: {}, needsAppointmentEnd: true, appointmentEnd: "2028-12-08", conflictCheck: true, reviewerEmail: "chair@example.com", applicantEmail: "alex@example.com", governingBodyAuthority: "delegation", authorityDate: "2026-12-01", gbAction: "accept" };
 lines.filter((line) => line.mustDecide).forEach((line) => { gbBody.decisions[line.name] = { decision: "deny" }; });
 assert(context.validateReviewSubmission_("gb", lines, gbBody).length === 0, "GB deny is a decision");
 const approved = context.approvedForLetter_(lines, { "History and Physical Procedural": { decision: "conditions", conditions: "Proctor first five cases" } }, { "History and Physical Procedural": { decision: "approve" } });
 assert(approved.length === 1 && approved[0].conditions === "Proctor first five cases", "letter keeps conditions");
 assert(context.approvedForLetter_(lines, { "History and Physical Procedural": { decision: "deny" } }, { "History and Physical Procedural": { decision: "approve" } }).length === 0, "MD denial stays off the letter");
 
-assert(context.noticesAfter_("md", "initial").length === 1 && context.noticesAfter_("md", "initial")[0].stage === "gb", "GB link waits for MD");
+assert(context.noticesAfter_("md", "initial")[0].stage === "administrator" && context.noticesAfter_("administrator", "initial")[0].stage === "gb", "initial temporary grant goes to the Administrator before the chair");
 assert(!context.noticesAfter_("start", "initial").length, "start does not notify GB");
 const mdSubject = context.reviewMailSubject_("Medical Director", "INI-20261208-TEST0001");
 const gbSubject = context.reviewMailSubject_("Governing Body Chair", "INI-20261208-TEST0001");

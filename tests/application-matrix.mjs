@@ -77,6 +77,7 @@ function payload(roleId, type) {
     return {
       id: doc.id,
       held: doc.mode === "ifHeld" ? "no" : "",
+      notHeldReason: doc.id === "nv_pharmacy" ? "Does not prescribe or dispense" : "",
       selected: doc.mode === "update",
       number: spec.number ? (doc.id === "dea" ? "AB1234563" : "NV100") : "",
       expires: spec.expires || doc.mode === "update" ? "2027-06-01" : "",
@@ -113,7 +114,10 @@ function payload(roleId, type) {
       crnaProgramAccreditor: roleId === "crna" ? "Example Council" : "",
       crnaGraduationDate: roleId === "crna" ? "2010-06-01" : "",
       stCeHours: roleId === "surgical_tech" ? "15" : "",
-      cstCertified: "yes"
+      cstCertified: "yes",
+      otherLicenses: "None",
+      practiceExperience: "Practice at Example Hospital since 2010",
+      hospitalPrivileges: "Example Hospital"
     },
     currentProviderName: name, currentProviderEmail: type + "." + roleId + "@example.com",
     changesSince: "None", reason: "Requesting a change in clinical privileges",

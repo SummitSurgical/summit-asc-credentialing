@@ -106,6 +106,9 @@ function milestoneExpirationItems_(dates, staff) {
   var rows = [
     { item: "Appointment end", date: dates.appointmentEnd },
     { item: "Reappraisal due", date: dates.appointmentEnd ? reappraisalDue_(dates.appointmentEnd) : "" },
+    { item: "Governing Body review due", date: dates.appointmentEnd ? addDaysIso_(dates.appointmentEnd, -60) : "" },
+    { item: "Report to Medical Director due", date: dates.appointmentEnd ? addDaysIso_(dates.appointmentEnd, -30) : "" },
+    { item: "Medical Director report due", date: dates.appointmentEnd ? addDaysIso_(dates.appointmentEnd, -15) : "" },
     { item: "Temporary privileges end", date: dates.tempEnd },
     { item: "Next peer evaluation due", date: dates.peerDue },
     { item: "Infection control training due", date: dates.infectionDue },
@@ -224,26 +227,228 @@ function loadVerificationRows_(cfg, reference) {
     return [];
   }
 }
-function buildPeerInvites_(value) {
-  return (value.references || []).filter(function (ref) { return ref && ref.email; }).map(function (ref, index) {
-    return { index: index + 1, to: ref.email, name: ref.name || "", subject: "Summit Surgical Center - peer evaluation - " + (value.reference || "") };
+var PEER_HEADERS = ["Token Hash", "Reference Number", "Evaluator Name", "Evaluator Email", "Status", "Sent At", "Signed At", "Recommendation", "Comments", "Answers", "PDF Link"];
+var MINUTES_LOG_HEADERS = ["Reference Number", "Applicant", "Action", "Recorded At", "Note"];
+
+function reviewFactsFromRecord_(record) {
+  record = record || {};
+  var typeLabel = String(record["Application Type"] || "");
+  var roleId = String(record["Role Id"] || "");
+  var role = SUMMIT_CONFIG.roles[roleId] || { requiredDocs: [], references: 0 };
+  var applicationType = "other";
+  if (typeLabel === "initial" || typeLabel.indexOf("Initial") === 0) applicationType = "initial";
+  else if (typeLabel === "reappointment" || typeLabel.indexOf("Reappointment") === 0) applicationType = "reappointment";
+  else if (typeLabel.indexOf("Change") === 0 || typeLabel === "change") applicationType = "change";
+  var docs = role.requiredDocs || [];
+  return {
+    applicationType: applicationType,
+    roleId: roleId,
+    staff: role.group !== "Physician",
+    dea: docs.indexOf("dea") !== -1,
+    board: docs.indexOf("board_cert") !== -1 || docs.indexOf("nbcrna") !== -1,
+    peerCount: applicationType === "reappointment" && role.privilegeForm ? 2 : (role.references || 0),
+    npdbRequired: npdbRequiredForApplication_(applicationType)
+  };
+}
+function peerInvitesEnabled_() {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty("PEER_INVITES_ENABLED") || "").trim().toLowerCase() === "true";
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
+}
+function countReturnedPeers_(rows) {
+  return (rows || []).filter(function (row) { return String((row && (row.Status || row.status)) || "") === "Returned"; }).length;
+}
+function peerFormModel_() {
+  var form = SUMMIT_CONFIG.peerEvaluation || { questions: [], scale: [] };
+  return {
+    questions: form.questions || [],
+    scale: form.scale || [],
+    recommendation: ["Yes", "Yes with reservations", "No"],
+    comments: true,
+    signature: true,
+    date: true
+  };
+}
+function rosterCsv_(rows) {
+  function cell(value) {
+    var text = String(value == null ? "" : value).replace(/"/g, "\"\"");
+    return /[",\n]/.test(text) ? "\"" + text + "\"" : text;
+  }
+  var lines = [ROSTER_HEADERS.join(",")];
+  (rows || []).forEach(function (row) {
+    lines.push(ROSTER_HEADERS.map(function (header) { return cell(row[header]); }).join(","));
+  });
+  return lines.join("\n");
+}
+function sheetObjects_(sheet) {
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
+  var headers = values[0];
+  return values.slice(1).map(function (row) {
+    var item = {};
+    headers.forEach(function (header, index) { if (header) item[String(header)] = row[index]; });
+    return item;
   });
 }
-function sendPeerInvites_(cfg, value) {
-  var invites = buildPeerInvites_(value);
-  if (!invites.length || typeof MailApp === "undefined") return invites;
-  invites.forEach(function (invite) {
+function loadPeerRows_(cfg, reference) {
+  try {
+    var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Peer Evaluations");
+    return sheetObjects_(sheet).filter(function (row) { return String(row["Reference Number"] || "") === reference; });
+  } catch (err) {
+    console.error(err);
+    return [];
+  }
+}
+function exportRoster_(cfg) {
+  var rows = [];
+  try {
+    var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Privilege Roster");
+    rows = sheetObjects_(sheet);
+  } catch (err) {
+    console.error(err);
+  }
+  return { status: "ok", title: "Operating Room Surgical Privilege Roster", csv: rosterCsv_(rows), rows: rows.length };
+}
+function syncPrivilegeRoster_(cfg, event) {
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var sheet = ensureSheet_(ss, "Privilege Roster", ROSTER_HEADERS);
+  var next = applyRosterEvent_(sheetObjects_(sheet), event);
+  if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, ROSTER_HEADERS.length).clearContent();
+  if (!next.length) return;
+  var values = next.map(function (row) { return ROSTER_HEADERS.map(function (header) { return row[header] || ""; }); });
+  sheet.getRange(2, 1, values.length, ROSTER_HEADERS.length).setValues(values);
+}
+function appendGbMinutes_(cfg, entry) {
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var sheet = ensureSheet_(ss, "GB Minutes", MINUTES_LOG_HEADERS);
+  sheet.appendRow([entry.reference || "", entry.applicant || "", entry.action || "", entry.recordedAt || "", entry.note || ""]);
+}
+function sendPeerInvites_(cfg, reference, fromAdmin) {
+  if (!peerInvitesEnabled_()) return { status: "ok", sent: 0, message: "Peer invites are turned off." };
+  var contacts = [];
+  try {
+    var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("References");
+    contacts = sheetObjects_(sheet).filter(function (row) { return String(row["Reference Number"] || "") === reference && row.Email; });
+  } catch (err) {
+    console.error(err);
+    return { status: "error", message: "The peer invitations could not be sent." };
+  }
+  if (!contacts.length) return { status: "ok", sent: 0, message: "No references are on file for that application." };
+  var peerSheet = ensureSheet_(SpreadsheetApp.openById(cfg.sheetId), "Peer Evaluations", PEER_HEADERS);
+  var sent = 0;
+  contacts.forEach(function (contact) {
     var token = newToken_();
     var link = String(PORTAL_URL || "").replace(/\/+$/, "") + "/?peer=" + token;
-    MailApp.sendEmail({
-      to: invite.to,
-      subject: invite.subject,
-      body: "Summit Surgical Center\n\nPlease complete this peer evaluation. The link expires in 30 days.\n\n" + link + "\n\nSummit Surgical Center",
-      name: "Summit Surgical Center Credentialing",
-      replyTo: (cfg && cfg.notify) || ADMIN_EMAIL
-    });
+    peerSheet.appendRow([sha_(token), reference, contact["Full Name"] || "", contact.Email, "Sent", new Date().toISOString(), "", "", "", "", ""]);
+    if (typeof MailApp !== "undefined") {
+      MailApp.sendEmail({
+        to: contact.Email,
+        subject: "Summit Surgical Center - peer evaluation - " + reference,
+        body: "Summit Surgical Center\n\nPlease complete this peer evaluation. The link expires in 30 days.\n\n" + link + "\n\nThis portal does not submit an NPDB query.\n\nSummit Surgical Center",
+        name: "Summit Surgical Center Credentialing",
+        replyTo: (cfg && cfg.notify) || ADMIN_EMAIL
+      });
+    }
+    sent++;
   });
-  return invites;
+  try { setApplicationCells_(cfg, reference, { "Peer Invites Sent": "Yes" }); } catch (err) { console.error(err); }
+  return { status: "ok", sent: sent, message: "Peer invitations were sent." };
+}
+function peerPayload_(cfg, token) {
+  if (!/^[A-Za-z0-9]{32,128}$/.test(token)) return { status: "error", message: "This peer evaluation link is not valid." };
+  var rows = [];
+  try { rows = sheetObjects_(SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Peer Evaluations")); } catch (err) { console.error(err); }
+  var hash = sha_(token);
+  var found = null;
+  rows.forEach(function (row) { if (String(row["Token Hash"] || "") === hash) found = row; });
+  if (!found) return { status: "error", message: "This peer evaluation link is not valid." };
+  var model = peerFormModel_();
+  return { status: found.Status === "Returned" ? "signed" : "open", reference: found["Reference Number"], applicant: found["Evaluator Name"] ? "" : "", questions: model.questions, scale: model.scale, recommendation: model.recommendation };
+}
+function savePeerResponse_(cfg, body) {
+  var gaps = peerAnswersOk_(body || {});
+  if (gaps.length) return { status: "error", message: "Complete every peer evaluation question.", errors: gaps };
+  var token = String((body && body.token) || "");
+  if (!/^[A-Za-z0-9]{32,128}$/.test(token)) return { status: "error", message: "This peer evaluation link is not valid." };
+  try {
+    var ss = SpreadsheetApp.openById(cfg.sheetId);
+    var sheet = ss.getSheetByName("Peer Evaluations");
+    if (!sheet) return { status: "error", message: "This peer evaluation link is not valid." };
+    var values = sheet.getDataRange().getValues();
+    var headers = values[0];
+    var hashCol = headers.indexOf("Token Hash");
+    var hash = sha_(token);
+    var found = -1;
+    for (var i = 1; i < values.length; i++) if (String(values[i][hashCol]) === hash) found = i;
+    if (found < 0) return { status: "error", message: "This peer evaluation link is not valid." };
+    function set(name, value) {
+      var col = headers.indexOf(name);
+      if (col >= 0) sheet.getRange(found + 1, col + 1).setValue(value);
+    }
+    set("Status", "Returned");
+    set("Signed At", body.signedOn);
+    set("Recommendation", body.recommendation);
+    set("Comments", clip_(body.comments, 4000));
+    set("Answers", JSON.stringify(body.answers || {}));
+    set("Evaluator Name", clip_(body.signedBy, 120));
+    var reference = String(values[found][headers.indexOf("Reference Number")] || "");
+    try {
+      var record = applicationRecord_(cfg, reference);
+      var folder = folderFromRecord_(record || {});
+      if (folder) {
+        var created = folder.createFile(htmlToPdfBlob_(peerPdfHtml_(body, reference), safeName_("Peer Evaluation - " + (body.signedBy || "Evaluator") + ".pdf")));
+        lockDown_(created);
+        set("PDF Link", created.getUrl());
+      }
+    } catch (err) { console.error(err); }
+    return { status: "saved", message: "The peer evaluation was saved." };
+  } catch (err) {
+    console.error(err);
+    return { status: "error", message: "The peer evaluation could not be saved." };
+  }
+}
+function peerPdfHtml_(body, reference) {
+  var lines = Object.keys((body && body.answers) || {}).map(function (question) {
+    return "<p><strong>" + htmlEscape_(question) + ".</strong> " + htmlEscape_(body.answers[question]) + "</p>";
+  }).join("");
+  return "<!DOCTYPE html><html><body><h1>Peer Evaluation</h1><p>Reference " + htmlEscape_(reference || "") + "</p>" + lines + "<p>Recommendation: " + htmlEscape_(body.recommendation || "") + "</p><p>" + htmlEscape_(body.comments || "") + "</p><p>Signed by " + htmlEscape_(body.signedBy || "") + " on " + htmlEscape_(body.signedOn || "") + "</p><p>This portal does not submit an NPDB query.</p></body></html>";
+}
+function peerAnswersOk_(body) {
+  var model = peerFormModel_();
+  var gaps = [];
+  var answers = body && body.answers ? body.answers : {};
+  var scale = {};
+  model.scale.forEach(function (item) { scale[item] = true; });
+  model.questions.forEach(function (question) {
+    if (!scale[answers[question]]) gaps.push(question);
+  });
+  if (model.recommendation.indexOf(body && body.recommendation) === -1) gaps.push("Recommendation");
+  if (!clip_(body && body.comments, 4000)) gaps.push("Comments");
+  if (!clip_(body && body.signedBy, 120)) gaps.push("Typed signature");
+  if (!isoDateOk_(body && body.signedOn)) gaps.push("Date");
+  return gaps;
+}
+function malpracticeLimitFlag_(per, aggregate) {
+  if (Number(per) >= 1000000 && Number(aggregate) >= 3000000) return "";
+  return "Below bylaws minimum of $1,000,000 per claim and $3,000,000 aggregate.";
+}
+function deferralDue_(decisionDate) {
+  return addMonthsIso_(decisionDate, 3);
+}
+function adverseActionNotice_(recommendation, decisions) {
+  if (recommendation === "Reject") return true;
+  var limited = false;
+  Object.keys(decisions || {}).forEach(function (name) {
+    var decision = (decisions[name] || {}).decision;
+    if (decision === "deny" || decision === "conditions") limited = true;
+  });
+  return limited;
+}
+function adverseMailSentence_() {
+  return "The bylaws require notice of a denial, curtailment, or limitation by registered mail, and a hearing if the practitioner requests one within 30 days. Do not send this notice to the applicant from the portal.";
 }
 function reviewerBlocked_(reviewerEmail, applicantEmail) {
   var reviewer = String(reviewerEmail || "").toLowerCase();

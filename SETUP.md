@@ -37,6 +37,8 @@ Set these in Project Settings. `setup` writes the folder and spreadsheet ids and
 | `MAX_TOTAL_BYTES` | No | Default `18874368`. Allowed 10000 through 41943040. |
 | `MEDICAL_DIRECTOR_EMAIL` | For privilege review | Address that receives the Medical Director link. Not stored in the repo. |
 | `GOVERNING_BODY_CHAIR_EMAIL` | For privilege review | Address that receives the Governing Body Chair link. It may be the same address as the Medical Director. Each role still gets its own token, and the Chair link is sent only after the Medical Director signs. |
+| `ADMINISTRATOR_EMAIL` | For temporary privileges | Address that receives the Administrator grant link after the Medical Director conference. If it is empty, the notice goes to `NOTIFY_EMAIL`. |
+| `PEER_INVITES_ENABLED` | No | Set to `true` before peer-evaluation emails are sent. While it is unset or not `true`, neither submission nor Medical Director review emails a reference. |
 | `MEDICAL_DIRECTOR_NAME` | No | Optional hint on the review page. If empty, the reviewer types a name when signing. |
 | `GOVERNING_BODY_CHAIR_NAME` | No | Optional hint. If empty, the reviewer types a name when signing. |
 | `ADMIN_TOKEN` | For starting review | Secret used on the admin URL. Not stored in the repo. |
