@@ -99,7 +99,7 @@ assert(context.classifyCredentialFile_("photo.HEIC") !== "skip", "unconverted fi
 
 const temp = context.letterHtml_(context.letterModel_(value, "temporary", dates, [{ name: "History and Physical Procedural", status: "Granted", conditions: "" }], null, null));
 assert(temp.indexOf("Temporary Privileges") !== -1 && temp.indexOf("2027-03-08") !== -1 && temp.indexOf("not an appointment to the medical staff") !== -1, "temporary letter dates");
-assert(temp.indexOf("Medical Director (recommendation)") !== -1 && temp.indexOf("Chair, Governing Body (approval)") !== -1, "letter signature labels");
+assert(temp.indexOf("Medical Director (recommendation)") !== -1 && temp.indexOf("principal of the licensee, acting under written delegation") !== -1, "letter signature labels");
 assert(context.SUMMIT_CONFIG.letterTemplates.initial.paragraphs[0].indexOf("at least every 24 months") !== -1, "initial letter wording");
 assert(context.SUMMIT_CONFIG.letterTemplates.reappointment.paragraphs[0].indexOf("reappoints") !== -1 && context.SUMMIT_CONFIG.letterTemplates.reappointment.paragraphs[0].indexOf("following reappraisal of current competence, peer evaluation, and updated verification") !== -1, "reappointment letter wording");
 

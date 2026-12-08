@@ -48,6 +48,18 @@ function peerResponseGaps_(body) {
   return gaps;
 }
 
+function npdbPdfOnFile_(rows) {
+  var row = null;
+  (rows || []).forEach(function (item) {
+    if ((item.Check || item.check) === "NPDB") row = item;
+  });
+  if (!row) return false;
+  var date = row["Date Checked"] || row.date;
+  var by = row["Checked By"] || row.by;
+  var result = row.Result || row.result;
+  var report = row["Report Link"] || row.report;
+  return !!(date && by && result && report);
+}
 function reviewGateFromRows_(rows, peers, options) {
   options = options || {};
   var missing = [];
@@ -69,7 +81,7 @@ function reviewGateFromRows_(rows, peers, options) {
   });
   if (options.dea && !done("DEA")) missing.push("DEA");
   if (options.board && !done("Board certification")) missing.push("Board certification");
-  if (options.npdbRequired && !done("NPDB")) missing.push("NPDB");
+  if (options.npdbRequired && !npdbPdfOnFile_(rows)) missing.push("NPDB response PDF");
   var need = Number(options.peerCount || 0);
   var got = (peers || []).filter(function (peer) { return peer && (peer.status === "Returned" || peer.Status === "Returned"); }).length;
   if (got < need) missing.push("Peer evaluations (" + got + " of " + need + ")");

@@ -154,8 +154,8 @@ function privilegeFormHtml_(model) {
     "<tr><th>Privilege</th><th class=\"center\">Requested</th><th>Medical Director: Approved / Denied / Approved with conditions</th><th>Governing Body: Approved / Denied</th><th>Comments</th></tr></thead><tbody>" +
     rows + "</tbody></table><section class=\"sig\"><p><strong>Applicant attestation.</strong> " + htmlEscape_(model.attestation) + "</p><p>Typed name: " + htmlEscape_(model.applicantSignature && model.applicantSignature.signedBy) + " · " + htmlEscape_(model.applicantSignature && model.applicantSignature.signedAt) + "</p>" +
     signatureImg_(model.applicantSignature) + "</section><section class=\"sig\"><div class=\"sigbox\"><strong>Medical Director</strong><p>Name: " + htmlEscape_(model.mdSignature && model.mdSignature.signedBy) + "</p>" + signatureImg_(model.mdSignature) + "<p>Date: " + htmlEscape_(model.mdSignature && model.mdSignature.signedAt) + "</p></div>" +
-    "<div class=\"sigbox\"><strong>Governing Body Chair</strong><p>Name: " + htmlEscape_(model.gbSignature && model.gbSignature.signedBy) + "</p>" + signatureImg_(model.gbSignature) + "<p>Date: " + htmlEscape_(model.gbSignature && model.gbSignature.signedAt) + "</p></div></section>" +
-    "<p class=\"foot\">" + htmlEscape_(SUMMIT_CONFIG.limitNotice) + (model.role === "crna" ? " " + htmlEscape_(SUMMIT_CONFIG.crnaSupervisionLine) : "") + " Summit Surgical Center | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + " | Confidential credentialing file</p></body></html>";
+    "<div class=\"sigbox\"><strong>" + htmlEscape_(SUMMIT_CONFIG.letterTemplates.governingBodyLabel) + "</strong><p>Name: " + htmlEscape_(model.gbSignature && model.gbSignature.signedBy) + "</p>" + signatureImg_(model.gbSignature) + "<p>Date: " + htmlEscape_(model.gbSignature && model.gbSignature.signedAt) + "</p></div></section>" +
+    "<p class=\"foot\">" + htmlEscape_(SUMMIT_CONFIG.limitNotice) + (model.role === "crna" ? " " + htmlEscape_(SUMMIT_CONFIG.crnaSupervisionLine) : "") + " Summit Surgical Center | " + htmlEscape_((SUMMIT_CONFIG.policy && SUMMIT_CONFIG.policy.accreditorName) || "") + " | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + " | Confidential credentialing file</p></body></html>";
 }
 
 function termMonths_(applicationType) {
@@ -192,7 +192,7 @@ function letterHtml_(model) {
     body + "<p><strong>Staff category.</strong> " + htmlEscape_(model.specialty) + "</p><p><strong>Dates.</strong> " + htmlEscape_(model.dateLine) + "</p><table><thead><tr><th>Privilege</th><th>Status</th><th>Conditions</th></tr></thead><tbody>" + rows + "</tbody></table>" +
     "<div class=\"sigbox\"><strong>" + htmlEscape_(SUMMIT_CONFIG.letterTemplates.medicalDirectorLabel) + "</strong><p>" + htmlEscape_(model.mdSignature && model.mdSignature.signedBy) + "</p>" + signatureImg_(model.mdSignature) + "<p>" + htmlEscape_(model.mdSignature && model.mdSignature.signedAt) + "</p></div>" +
     "<div class=\"sigbox\"><strong>" + htmlEscape_(SUMMIT_CONFIG.letterTemplates.governingBodyLabel) + "</strong><p>" + htmlEscape_(model.gbSignature && model.gbSignature.signedBy) + "</p>" + signatureImg_(model.gbSignature) + "<p>" + htmlEscape_(model.gbSignature && model.gbSignature.signedAt) + "</p></div>" +
-    "<p class=\"meta\">Summit Surgical Center | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + "</p></body></html>";
+    "<p class=\"meta\">Summit Surgical Center | " + htmlEscape_((SUMMIT_CONFIG.policy && SUMMIT_CONFIG.policy.accreditorName) || "") + " | " + htmlEscape_(model.reference) + " | " + htmlEscape_(model.applicationType) + " | " + htmlEscape_(model.generated) + "</p></body></html>";
 }
 
 function htmlToPdfBlob_(html, filename) {
@@ -481,7 +481,7 @@ function startReview_(cfg, params) {
   var peers = Object.prototype.hasOwnProperty.call(params, "peerRows") ? params.peerRows : [];
   var gate = reviewGateFromRows_(rows, peers, {
     dea: params.dea === true, board: params.board === true,
-    npdbRequired: SUMMIT_CONFIG.policy && SUMMIT_CONFIG.policy.npdbQueriesRequired === true,
+    npdbRequired: params.npdbRequired === true || params.npdbRequired === false ? params.npdbRequired === true : npdbRequiredForApplication_(params.applicationType || ""),
     peerCount: params.peerCount == null ? requiredPeerCount_(cfg, reference) : Number(params.peerCount), checklist: params.checklist || []
   });
   if (gate.missing.length) {

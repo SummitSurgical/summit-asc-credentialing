@@ -229,12 +229,14 @@ SUMMIT_CONFIG.signedDocs = {
   crna_guidelines: { title: "CRNA practice guidelines", paragraphs: ["I have read the written guidelines Summit Surgical Center has approved for CRNA practice, and I will practice within them."] }
 };
 SUMMIT_CONFIG.policy = {
-  npdbQueriesRequired: false,
+  npdbQueriesRequired: true,
+  npdbRequiredFor: ["initial", "reappointment"],
   crnaStaffCategory: "Allied health",
   firstAssistStaffCategory: "Allied health",
   radiologistRole: "Radiologist",
-  accreditorName: "",
+  accreditorName: "AAAHC (Medicare deemed status)",
   bylawsUrl: "",
+  bylawsNotice: "Medical Staff Bylaws available from the administrator",
   tbBaselineWording: SUMMIT_CONFIG.tbForm ? "" : ""
 };
 SUMMIT_CONFIG.limitNotice = "The practitioner may perform only the procedures and treatments marked Granted or Approved and must not perform a surgical procedure or provide a treatment for which privileges have not been granted. Privileges are granted for the limited time shown, are subject to periodic review and reappraisal, and may be restricted, suspended or withdrawn as the Medical Staff Bylaws provide.";
@@ -259,7 +261,7 @@ SUMMIT_CONFIG.peerEvaluation = {
 SUMMIT_CONFIG.letterTemplates = {
   reviewNote: "DRAFT WORDING FOR ADMIN REVIEW",
   medicalDirectorLabel: "Medical Director (recommendation)",
-  governingBodyLabel: "Chair, Governing Body (approval)",
+  governingBodyLabel: "Chair, Governing Body (approval; principal of the licensee, acting under written delegation of the Governing Body)",
   temporary: {
     title: "Temporary Privileges",
     paragraphs: [
@@ -666,6 +668,14 @@ function questionsFor_(req) {
     var onlyChange = question.applies && question.applies.length === 1 && question.applies[0] === "change";
     return change ? onlyChange : !onlyChange;
   });
+}
+function npdbRequiredForApplication_(applicationType) {
+  var policy = SUMMIT_CONFIG.policy || {};
+  if (policy.npdbQueriesRequired !== true) return false;
+  var text = String(applicationType || "");
+  if (text === "initial" || text.indexOf("Initial") === 0) return true;
+  if (text === "reappointment" || text.indexOf("Reappointment") === 0) return true;
+  return false;
 }
 function staffCategoryFor_(roleId) {
   var policy = SUMMIT_CONFIG.policy || {};

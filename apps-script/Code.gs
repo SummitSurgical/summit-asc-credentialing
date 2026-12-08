@@ -1313,7 +1313,7 @@ function runChecksForReference_(reference, only) {
   if (!only || only.indexOf("NPI") !== -1) push("NPI registry", payload.npi ? fetchNpi_(payload) : { result: "Manual check needed", details: "No NPI on the application.", sourceUrl: NPI_API });
   if (!only || only.indexOf("OIG LEIE") !== -1) push("OIG exclusion list", csv.error ? csv : matchLeie_(payload, csv.text, csv.fetchedAt));
   if (!only || only.indexOf("SAM") !== -1) push("SAM.gov exclusions", fetchSam_(payload, cfg.samKey));
-  if (!only) push("NPDB", { result: "Manual check needed", details: "Manual query required, not automated. Use the NPDB Query Prep row. This application does not call NPDB.", sourceUrl: "https://www.npdb.hrsa.gov/" });
+  if (!only) push("NPDB", { result: "Manual check needed", details: "This portal does not submit an NPDB query. For an initial appointment or reappointment, run the query outside this portal, save the response PDF in the applicant folder, and put that file link in Report Link before Medical Director review.", sourceUrl: "https://www.npdb.hrsa.gov/" });
   var reportLink = savePsvPdf_(reference, payload, rows, folderUrl, !!only);
   rows.forEach(function (row) {
     row["Report Link"] = reportLink;

@@ -90,7 +90,6 @@
 <script>
 "use strict";
 /* APPS_SCRIPT_URL is set in config.js. */
-const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PROGRESS_KEY = "summit-credentialing-progress";
 const IMAGE_EDGE = 2000;
@@ -168,7 +167,7 @@ const RELEASE = docHtml("release");
 const MEDICARE = docHtml("medicare");
 const PROVIDER = docHtml("provider");
 const STAFF_PROVIDER = docHtml("provider_staff");
-function bylawsLink(){const url=(SUMMIT_CONFIG.policy&&SUMMIT_CONFIG.policy.bylawsUrl)||""; const real=/^https?:\/\//.test(url); return `<p>${real?`<a href="${esc(url)}">Read the Medical Staff Bylaws</a>`:"Medical Staff Bylaws available from the administrator"}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
+function bylawsLink(){return `<p>${esc((SUMMIT_CONFIG.policy&&SUMMIT_CONFIG.policy.bylawsNotice)||"Medical Staff Bylaws available from the administrator")}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
 
 function renderStart(){
   const types = SUMMIT_CONFIG.applicationTypes.map(t => `<label class="choice"><input type="radio" name="applicationType" value="${t.id}" ${S.applicationType===t.id?"checked":""}> ${esc(t.label)}</label>`).join("");
