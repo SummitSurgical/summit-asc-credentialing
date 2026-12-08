@@ -9,7 +9,7 @@ var SUMMIT_CONFIG = {
     { id: "tdap", label: "Tdap (tetanus, diphtheria, pertussis)", declinable: false, needsDate: false, hint: "A Tdap record, or a physician note of contraindication." },
     { id: "flu", label: "Influenza", declinable: true, needsDate: true, dateLabel: "Date given", hint: "The flu season runs October 1 through March 31. The current season's vaccine is due by October 31. Enter a date in the current season, or, before October 1, a date from the previous season." },
     { id: "covid", label: "COVID-19", declinable: true, needsDate: false, hint: "A vaccination record, or a signed declination." },
-    { id: "tb", label: "Tuberculosis", declinable: false, needsDate: true, dateLabel: "Test date", hint: "Initial appointment: IGRA or TST within 12 months, or a prior positive test with a chest X-ray. Then the annual education acknowledgment. Reappointment uses the annual education form instead of a repeat test." }
+    { id: "tb", label: "Tuberculosis", declinable: false, needsDate: true, dateLabel: "Test date", hint: "Initial appointment: an IGRA or TST within 12 months, or a documented prior positive test with a chest X-ray and the screening questionnaire. Reappointment: the annual TB screening questionnaire. A repeat test is not required." }
   ],
   healthQuestions: [
     { id: "q1", text: "Have you had any malpractice claims or suits in the past 10 years?" },
@@ -461,29 +461,24 @@ function fluSeasonInfo_(today) {
 }
 
 SUMMIT_CONFIG.tbForm = {
-  title: "ANNUAL TB EDUCATION & ACKNOWLEDGMENT",
-  citation: "Per CDC 2019 MMWR 68:439–443 & Nevada NAC 441A.375 — Annual education required in lieu of repeat TB testing",
-  topics: [
-    { topic: "What Is TB?", points: "Airborne bacterial infection (M. tuberculosis) spread by coughing, speaking, or sneezing from an active case." },
-    { topic: "Latent vs. Active", points: "Latent (LTBI): inactive, not contagious. Active: symptomatic and contagious — requires immediate evaluation." },
-    { topic: "Risk Factors", points: "TB exposure; travel to high-prevalence countries; immunocompromised status (HIV, diabetes, steroids)." },
-    { topic: "Signs & Symptoms", points: "Cough 3+ weeks, hemoptysis, chest pain, night sweats, unexplained weight loss, fever, or fatigue." },
-    { topic: "Exposure & Reporting", points: "Report any known TB exposure or symptoms to your supervisor immediately. Post-exposure testing will be arranged." },
-    { topic: "Infection Control", points: "Summit ASC maintains airborne precautions and ventilation controls. Do not report to work with TB symptoms." }
+  title: "Annual TB Screening Questionnaire",
+  yesNotice: "A Yes answer requires a TB test or chest X-ray and clinical evaluation before clearance",
+  educationLabel: "I received annual TB education",
+  questions: [
+    "Cough over 3 weeks",
+    "Coughing up blood",
+    "Unexplained fever",
+    "Night sweats",
+    "Unexplained weight loss",
+    "Fatigue",
+    "Any known TB exposure since the last screen",
+    "Any new immunosuppression"
   ],
-  questionnaireLabel: "Signs & Symptoms Questionnaire",
-  instruction: "Answer YES or NO. If YES to any item, notify your supervisor before signing.",
-  prompt: "In the past 12 months, have you experienced any of the following?",
-  yesInstruction: "If YES to any item, notify your supervisor before signing.",
-  symptoms: [
-    "Cough lasting 3 or more weeks",
-    "Coughing blood or blood-tinged sputum",
-    "Unexplained weight loss, night sweats, or persistent fever/chills",
-    "Chest pain or difficulty breathing",
-    "Persistent fatigue without known cause",
-    "Known or suspected exposure to active TB"
+  risks: [
+    "Born or lived over 1 month in a country with high TB rates",
+    "Close contact with someone with infectious TB",
+    "Immunosuppression, current or planned"
   ],
-  acknowledgment: "I confirm I have received the TB education above, completed the questionnaire truthfully, and understand my obligation to report TB symptoms or known exposure to my supervisor immediately.",
   footer: "Summit Surgical Center | Confidential — File in Personnel/Credentialing Record | NAC 441A.375 / CDC MMWR 2019"
 };
 

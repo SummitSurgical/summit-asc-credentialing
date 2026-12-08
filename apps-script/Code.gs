@@ -416,32 +416,67 @@ function cleanImmunizations_(raw, req, personal, applicationType, cfg, errors, b
   });
 }
 
-function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
-  var form = SUMMIT_CONFIG.tbForm;
-  var baseline = incoming.choice === "prior" ? "prior" : (incoming.choice === "education" ? "education" : "test");
-  var files = cleanFiles_(incoming.files || [], {}, "Tuberculosis record", cfg, errors, bag);
-  var reviewFiles = cleanFiles_(incoming.reviewFiles || [], {}, "TB test or chest X-ray", cfg, errors, bag);
-  var date = clip_(incoming.date, 10);
-  if (applicationType === "initial" && baseline === "test" && (!files.length || !isoDateOk_(date) || date > cfg.today || date < addMonthsIso_(cfg.today, -12))) {
-    errors.push("Upload an IGRA or TST from the past 12 months and enter the test date.");
-  }
-  if (applicationType === "initial" && baseline === "prior" && !files.length) errors.push("Upload the chest X-ray for the prior positive tuberculosis test.");
-  if (incoming.reviewed !== true) errors.push("Confirm that you reviewed the tuberculosis education topics.");
-  var symptoms = Array.isArray(incoming.symptoms) ? incoming.symptoms : [];
-  var answers = [];
+function ynAnswers_(expected, incoming, errors) {
+  var source = Array.isArray(incoming) ? incoming : [];
   var anyYes = false;
-  form.symptoms.forEach(function (text) {
+  var answers = expected.map(function (text) {
     var found = null;
-    symptoms.forEach(function (item) { if (item && item.text === text) found = item; });
+    source.forEach(function (item) { if (item && item.text === text) found = item; });
     var answer = found && (found.answer === "Yes" || found.answer === "No") ? found.answer : "";
     if (!answer) errors.push("Answer yes or no: " + text);
     if (answer === "Yes") anyYes = true;
-    answers.push({ text: text, answer: answer });
+    return { text: text, answer: answer };
   });
-  if (anyYes && !files.length && !reviewFiles.length) errors.push("A yes answer requires a TB test or chest X-ray upload.");
-  var signature = cleanDrawn_(incoming.signature, personal, cfg, "Tuberculosis acknowledgment", errors, bag, false);
-  if (!clip_(incoming.titleRole, 80) || !isoDateOk_(incoming.formDate) || incoming.formDate > cfg.today) errors.push("Enter your title and the date on the tuberculosis acknowledgment.");
-  return { id: "tb", label: "Tuberculosis", choice: baseline, date: date, files: files.concat(reviewFiles), reviewed: incoming.reviewed === true, symptoms: answers, reviewNeeded: anyYes, printName: clip_(incoming.printName, 120), titleRole: clip_(incoming.titleRole, 80), formDate: clip_(incoming.formDate, 10), npi: clip_(incoming.npi, 10), signature: signature, fluDecline: null };
+  return { answers: answers, anyYes: anyYes };
+}
+
+function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
+  var form = SUMMIT_CONFIG.tbForm;
+  var baseline = incoming.choice === "prior" ? "prior" : (incoming.choice === "education" ? "education" : "test");
+  var files = cleanFiles_(incoming.files || [], {}, baseline === "prior" ? "Chest X-ray report" : "Tuberculosis test", cfg, errors, bag);
+  var reviewFiles = cleanFiles_(incoming.reviewFiles || [], {}, "TB test or chest X-ray", cfg, errors, bag);
+  var date = clip_(incoming.date, 10);
+  var testType = incoming.testType === "tst" ? "tst" : (incoming.testType === "igra" ? "igra" : "");
+  var result = incoming.result === "Positive" || incoming.result === "Negative" ? incoming.result : "";
+  var induration = clip_(incoming.induration, 2);
+  var questions = { answers: [], anyYes: false };
+  var risks = { answers: [], anyYes: false };
+  var signature = null;
+  var formDate = clip_(incoming.formDate, 10);
+  var positiveDate = clip_(incoming.positiveDate, 10);
+  var cxrDate = clip_(incoming.cxrDate, 10);
+  var treatment = incoming.treatment === "none" || incoming.treatment === "completed" || incoming.treatment === "other" ? incoming.treatment : "";
+  if (applicationType === "initial" && baseline === "test") {
+    if (!testType) errors.push("Choose IGRA (QuantiFERON/T-SPOT) or TST.");
+    if (!files.length || !isoDateOk_(date) || date > cfg.today || date < addMonthsIso_(cfg.today, -12)) errors.push("Upload an IGRA or TST dated within the past 12 months.");
+    if (!result) errors.push("Enter the TB test result.");
+    if (testType === "tst" && !/^\d{1,2}$/.test(induration)) errors.push("Enter the TST induration in millimeters.");
+  }
+  if (applicationType === "initial" && baseline === "prior") {
+    if (!isoDateOk_(positiveDate) || positiveDate > cfg.today) errors.push("Enter the date of the positive TB test.");
+    if (!files.length || !isoDateOk_(cxrDate) || cxrDate > cfg.today || incoming.cxrClear !== true) errors.push("Upload a chest X-ray report, enter its date, and confirm it shows no active TB.");
+    if (!treatment) errors.push("Choose the TB treatment history.");
+    if (treatment === "other" && !clip_(incoming.treatmentText, 500)) errors.push("Describe the other TB treatment.");
+    risks = ynAnswers_(form.risks, incoming.risks, errors);
+  } else {
+    positiveDate = "";
+    cxrDate = "";
+    treatment = "";
+  }
+  if (applicationType !== "initial" || baseline === "prior") {
+    questions = ynAnswers_(form.questions, incoming.questions, errors);
+    if (incoming.education !== true) errors.push("Confirm that you received annual TB education.");
+    signature = cleanDrawn_(incoming.signature, personal, cfg, "TB screening questionnaire", errors, bag, false);
+    if (!isoDateOk_(formDate) || formDate > cfg.today) errors.push("Sign and date the TB screening questionnaire.");
+  }
+  var anyYes = questions.anyYes || risks.anyYes;
+  if (anyYes && !reviewFiles.length) errors.push(form.yesNotice);
+  return {
+    id: "tb", label: "Tuberculosis", choice: baseline, testType: testType, date: date, result: result, induration: testType === "tst" ? induration : "",
+    positiveDate: positiveDate, cxrDate: cxrDate, cxrClear: incoming.cxrClear === true, treatment: treatment, treatmentText: clip_(incoming.treatmentText, 500),
+    files: files.concat(reviewFiles), questions: questions.answers, risks: risks.answers, education: incoming.education === true,
+    reviewNeeded: anyYes, printName: clip_(incoming.printName, 120), formDate: formDate, signature: signature, fluDecline: null
+  };
 }
 
 function cleanFluDecline_(incoming, errors) {
@@ -636,30 +671,33 @@ function saveTbPdf_(folder, value) {
   value.immunizations.forEach(function (imm) { if (imm.id === "tb") tb = imm; });
   if (!tb) return;
   var form = SUMMIT_CONFIG.tbForm;
-  var lines = [form.title, form.citation, ""];
-  if (value.applicationType === "initial") {
-    lines.push(tb.choice === "prior" ? "Baseline: prior positive tuberculosis test, with a chest X-ray." : "Baseline: IGRA or TST dated " + (tb.date || "") + ".");
-    lines.push("");
+  var lines = [tb.choice === "test" ? "Tuberculosis test" : form.title, ""];
+  if (tb.choice === "test") {
+    lines.push("Test type: " + (tb.testType === "tst" ? "TST" : "IGRA (QuantiFERON/T-SPOT)"));
+    lines.push("Date: " + (tb.date || ""));
+    lines.push("Result: " + (tb.result || ""));
+    if (tb.testType === "tst") lines.push("Induration (mm): " + (tb.induration || ""));
   }
-  lines.push("Education Topics Reviewed");
-  form.topics.forEach(function (row) {
-    lines.push(row.topic);
-    lines.push(row.points);
-  });
-  lines.push(tb.reviewed ? "Education topics reviewed: yes" : "Education topics reviewed: no");
-  lines.push("");
-  lines.push(form.questionnaireLabel);
-  lines.push(form.instruction);
-  lines.push(form.prompt);
-  (tb.symptoms || []).forEach(function (item) { lines.push((item.answer || "") + " — " + item.text); });
-  lines.push(form.yesInstruction);
-  if (tb.reviewNeeded) lines.push("TB review needed");
-  lines.push("");
-  lines.push("Acknowledgment: " + form.acknowledgment);
+  if (tb.choice === "prior") {
+    lines.push("Date of the positive test: " + (tb.positiveDate || ""));
+    lines.push("Chest X-ray date: " + (tb.cxrDate || ""));
+    lines.push(tb.cxrClear ? "The chest X-ray shows no active TB." : "Chest X-ray clearance was not confirmed.");
+    lines.push("Treatment history: " + (tb.treatment || "") + (tb.treatmentText ? " — " + tb.treatmentText : ""));
+  }
+  if (tb.questions && tb.questions.length) {
+    lines.push("");
+    lines.push("Symptoms in the past 12 months");
+    tb.questions.forEach(function (item) { lines.push((item.answer || "") + " — " + item.text); });
+  }
+  if (tb.risks && tb.risks.length) {
+    lines.push("");
+    lines.push("TB risk assessment");
+    tb.risks.forEach(function (item) { lines.push((item.answer || "") + " — " + item.text); });
+  }
+  if (tb.education) lines.push(form.educationLabel);
+  if (tb.reviewNeeded) lines.push(form.yesNotice);
   lines.push("Print Name: " + (tb.printName || ""));
-  lines.push("Title / Role: " + (tb.titleRole || ""));
   lines.push("Date: " + (tb.formDate || ""));
-  lines.push("NPI (if applicable): " + (tb.npi || ""));
   lines.push("Signature: " + (tb.signature && tb.signature.signedBy ? tb.signature.signedBy + " at " + tb.signature.signedAt : ""));
   var blob = Utilities.newBlob(simplePdf_(lines, form.footer), "application/pdf", "Annual TB Education Acknowledgment.pdf");
   var created = folder.createFile(blob);
@@ -798,7 +836,7 @@ function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
   row["Other Procedures"] = value.otherProcedures;
   row.Immunizations = value.immunizations.map(function (imm) {
     var extra = imm.fluDecline ? " | " + imm.fluDecline.reason + " | " + imm.fluDecline.reasonText + (imm.fluDecline.questionsForSummit ? " | Questions: " + imm.fluDecline.questionsForSummit : "") : "";
-    if (imm.id === "tb" && imm.reviewNeeded) extra += " | TB review needed";
+    if (imm.id === "tb") extra += (imm.testType ? " | " + imm.testType : "") + (imm.result ? " | " + imm.result : "") + (imm.reviewNeeded ? " | Review needed" : "");
     return imm.label + " | " + imm.choice + (imm.date ? " | " + imm.date : "") + extra;
   }).join("\n");
   row.Documents = value.documents.map(function (doc) { return doc.label + (doc.expires ? " expires " + doc.expires : "") + (doc.held === "no" ? " | not held" : ""); }).join("\n");
@@ -821,12 +859,21 @@ function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
 
 function manualRows_(value) {
   var name = value.personal.lastName + ", " + value.personal.firstName;
-  return MANUAL_CHECKS.map(function (check) {
+  var rows = MANUAL_CHECKS.map(function (check) {
     return {
       "Reference Number": value.reference, "Applicant Name": name, "Role": value.roleLabel, "Check": check,
       "Applies": appliesManual_(check, value), "Date Checked": "", "Checked By": "", "Result": "", "Details": "", "Source URL": "", "Notes": "Pending"
     };
   });
+  value.immunizations.forEach(function (imm) {
+    if (imm.id !== "tb" || !imm.reviewNeeded) return;
+    rows.push({
+      "Reference Number": value.reference, "Applicant Name": name, "Role": value.roleLabel, "Check": "TB screening",
+      "Applies": "Yes", "Date Checked": "", "Checked By": "", "Result": "Review needed",
+      "Details": SUMMIT_CONFIG.tbForm.yesNotice, "Source URL": "", "Notes": "Review needed"
+    });
+  });
+  return rows;
 }
 
 function expirationRows_(value) {
@@ -839,8 +886,8 @@ function expirationRows_(value) {
   value.documents.forEach(function (doc) { if (doc.held !== "no") add(doc.label, doc.expires, doc.number ? "Number " + doc.number : ""); });
   if (value.personal.malpracticeExp) add("Malpractice policy", value.personal.malpracticeExp, value.personal.malpracticeCarrier);
   value.immunizations.forEach(function (imm) {
-    if (imm.id === "tb" && imm.date) add("Tuberculosis test due", addMonthsIso_(imm.date, 12), "Test date " + imm.date);
-    if (imm.id === "tb" && imm.formDate) add("Annual TB education due", addMonthsIso_(imm.formDate, 12), imm.reviewNeeded ? "TB review needed" : "Education acknowledgment");
+    if (imm.id === "tb" && imm.choice === "test" && imm.date) add("Annual TB screening due", addMonthsIso_(imm.date, 12), "Initial TB test " + imm.date);
+    if (imm.id === "tb" && imm.choice !== "test" && imm.formDate) add("Annual TB screening due", addMonthsIso_(imm.formDate, 12), imm.reviewNeeded ? "Review needed" : "Questionnaire " + imm.formDate);
     if (imm.id === "flu") {
       var season = fluSeasonInfo_(Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd"));
       if (imm.choice === "upload" && imm.date) add("Influenza due", season.vaccineDue, "Given " + imm.date);
@@ -922,7 +969,7 @@ function sendNotice_(cfg, value, folderUrl, receivedDisplay) {
     lines.push("Questions for Summit: " + (imm.fluDecline.questionsForSummit || "(none)"));
   });
   value.immunizations.forEach(function (imm) {
-    if (imm.id === "tb" && imm.reviewNeeded) lines.push("", "TB review needed: a symptom or exposure answer was yes.");
+    if (imm.id === "tb" && imm.reviewNeeded) lines.push("", "Review needed: " + SUMMIT_CONFIG.tbForm.yesNotice);
   });
   MailApp.sendEmail({ to: cfg.notify, subject: oneLine_(value.reference + " " + value.typeLabel + " — " + value.personal.lastName), body: lines.join("\n"), replyTo: value.personal.email });
 }
@@ -1115,7 +1162,7 @@ function buildTracker_(ss) {
   writeHeaders_(expirations, EXPIRATION_HEADERS);
   writeHeaders_(ss.insertSheet("NPDB Query Prep"), NPDB_HEADERS);
   dropdown_(ss.getSheetByName("Applications"), "Status", ["Received", "In review", "Active", "Inactive", "Denied"]);
-  dropdown_(ss.getSheetByName("Verification Log"), "Result", ["Verified", "Discrepancy", "Possible match, review", "No match", "Error", "Manual check needed"]);
+  dropdown_(ss.getSheetByName("Verification Log"), "Result", ["Verified", "Discrepancy", "Possible match, review", "No match", "Error", "Manual check needed", "Review needed"]);
   dropdown_(expirations, "Status", ["On file", "Renewed", "Expired", "Due"]);
   colorExpirations_(expirations);
 }

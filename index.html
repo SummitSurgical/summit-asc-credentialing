@@ -181,19 +181,30 @@ function renderImmunizations(){
     return `<section><h3>${esc(imm.label)}</h3><p class="hint">${esc(imm.hint||"")}</p>${radios}${body}<p class="hint">${fileNames("imm-"+imm.id)}</p></section>`;
   }).join("");
   const tb = ids.indexOf("tb")===-1 ? "" : renderTb();
-  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis uses Summit's annual education form.", cards + tb + signBlock("health_status","Health status attestation","<p>I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice.</p>"));
+  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis screening follows the initial test or the annual questionnaire.", cards + tb + signBlock("health_status","Health status attestation","<p>I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice.</p>"));
+}
+function ynRows(items, answers, prefix, start){
+  return items.map((text, i) => {
+    const n = start + i;
+    const yes = answers[n]==="Yes" ? "checked" : "";
+    const no = answers[n]==="No" ? "checked" : "";
+    return `<tr><td>${esc(text)}</td><td><label><input type="radio" name="${prefix}-${n}" data-index="${n}" value="Yes" ${yes}> <span class="visually-hidden">Yes, ${esc(text)}</span>Yes</label></td><td><label><input type="radio" name="${prefix}-${n}" data-index="${n}" value="No" ${no}> <span class="visually-hidden">No, ${esc(text)}</span>No</label></td></tr>`;
+  }).join("");
 }
 function renderTb(){
   const form = SUMMIT_CONFIG.tbForm;
   const state = S.imm.tb || {};
   const baseline = state.baseline || (S.applicationType==="initial" ? "test" : "education");
   const symptoms = S.tbSymptoms || {};
-  const anyYes = form.symptoms.some((_, i) => symptoms[i]==="Yes");
-  const baselineHtml = S.applicationType==="initial" ? `<fieldset><legend>Baseline tuberculosis test</legend><label class="choice"><input type="radio" name="tb-baseline" value="test" ${baseline==="test"?"checked":""}> IGRA or TST within the past 12 months</label><label class="choice"><input type="radio" name="tb-baseline" value="prior" ${baseline==="prior"?"checked":""}> Prior positive test, with a chest X-ray</label>${baseline==="test" ? field("date-tb","Test date",{type:"date", bind:"imm.tb.date", min:shift(todayISO(),-12,0), max:todayISO()}) : "<p class=\"hint\">Upload the chest X-ray report.</p>"}${uploadBlock("imm-tb")}<p class="hint">${fileNames("imm-tb")}</p></fieldset>` : "";
-  const rows = form.topics.map(row => `<tr><th scope="row">${esc(row.topic)}</th><td>${esc(row.points)}</td></tr>`).join("");
-  const questions = form.symptoms.map((text, i) => `<tr><td>${esc(text)}</td><td><label><input type="radio" name="tb-sx-${i}" data-index="${i}" value="Yes" ${symptoms[i]==="Yes"?"checked":""}> <span class="visually-hidden">Yes, ${esc(text)}</span>Yes</label></td><td><label><input type="radio" name="tb-sx-${i}" data-index="${i}" value="No" ${symptoms[i]==="No"?"checked":""}> <span class="visually-hidden">No, ${esc(text)}</span>No</label></td></tr>`).join("");
-  const follow = anyYes ? `<div class="error"><p>TB review needed. If yes to any item, notify your supervisor before signing. Upload a TB test or chest X-ray before this application can be approved.</p>${uploadBlock("tb-review")}<p class="hint">${fileNames("tb-review")}</p></div>` : "";
-  return `<section class="tb-form" aria-labelledby="tb-heading"><h3 id="tb-heading">${esc(form.title)}</h3><p>${esc(form.citation)}</p>${baselineHtml}<h3>Education Topics Reviewed</h3><table><thead><tr><th>Topic</th><th>Key Points</th></tr></thead><tbody>${rows}</tbody></table><label class="choice"><input id="tb-reviewed" type="checkbox" ${state.reviewed?"checked":""}> I reviewed the education topics above.</label><h3>${esc(form.questionnaireLabel)}</h3><p>${esc(form.instruction)}</p><p>${esc(form.prompt)}</p><table><thead><tr><th>Item</th><th>Yes</th><th>No</th></tr></thead><tbody>${questions}</tbody></table><p><strong>${esc(form.yesInstruction)}</strong></p>${follow}<p>${esc(form.acknowledgment)}</p><div class="grid">${field("name-tb","Print Name",{required:true, bind:"drafts.tb"})}${field("tb-title","Title / Role",{required:true, bind:"imm.tb.titleRole"})}${field("tb-date","Date",{required:true, type:"date", bind:"imm.tb.formDate", max:todayISO()})}${field("tb-npi","NPI (if applicable)",{bind:"imm.tb.npi"})}</div><h3>Signature</h3>${S.signatures.tb ? `<p class="ok">Signed by <strong>${esc(S.signatures.tb.signedBy)}</strong> at <time datetime="${esc(S.signatures.tb.signedAt)}">${esc(S.signatures.tb.signedAt)}</time></p><p><button class="btn" type="button" data-action="clear-sig" data-id="tb">Sign again</button></p>` : padHtml("tb")+`<p><button class="btn primary" type="button" data-action="sign" data-id="tb">Sign</button></p>`}<footer>${esc(form.footer)}</footer></section>`;
+  const risks = S.tbRisk || {};
+  const showQuestions = S.applicationType!=="initial" || baseline==="prior";
+  const anyYes = form.questions.some((_, i) => symptoms[i]==="Yes") || (showQuestions && baseline==="prior" && form.risks.some((_, i) => risks[i]==="Yes"));
+  const testFields = baseline==="test" ? `<div class="grid"><div><label for="tb-test-type">Test type</label><select id="tb-test-type"><option value="">Select</option><option value="igra" ${state.testType==="igra"?"selected":""}>IGRA (QuantiFERON/T-SPOT)</option><option value="tst" ${state.testType==="tst"?"selected":""}>TST</option></select></div>${field("date-tb","Test date",{type:"date", bind:"imm.tb.date", min:shift(todayISO(),-12,0), max:todayISO()})}<div><label for="tb-result">Result</label><select id="tb-result"><option value="">Select</option><option value="Negative" ${state.result==="Negative"?"selected":""}>Negative</option><option value="Positive" ${state.result==="Positive"?"selected":""}>Positive</option></select></div>${state.testType==="tst" ? field("tb-mm","Induration (mm)",{bind:"imm.tb.induration"}) : ""}</div>${uploadBlock("imm-tb")}<p class="hint">${fileNames("imm-tb")}</p>` : "";
+  const priorFields = baseline==="prior" ? `<div class="grid">${field("date-tb-positive","Date of the positive test",{type:"date", bind:"imm.tb.positiveDate", max:todayISO()})}${field("date-cxr","Chest X-ray date",{type:"date", bind:"imm.tb.cxrDate", max:todayISO()})}</div><p class="hint">Upload the chest X-ray report.</p>${uploadBlock("imm-tb")}<p class="hint">${fileNames("imm-tb")}</p><label class="choice"><input id="tb-cxr-clear" type="checkbox" ${state.cxrClear?"checked":""}> The chest X-ray shows no active TB.</label><div><label for="tb-treatment">Treatment history</label><select id="tb-treatment"><option value="">Select</option><option value="none" ${state.treatment==="none"?"selected":""}>None</option><option value="completed" ${state.treatment==="completed"?"selected":""}>Completed LTBI treatment</option><option value="other" ${state.treatment==="other"?"selected":""}>Other</option></select></div>${state.treatment==="other" ? field("tb-treatment-text","Describe the treatment",{bind:"imm.tb.treatmentText", required:true}) : ""}` : "";
+  const baselineHtml = S.applicationType==="initial" ? `<fieldset><legend>Baseline tuberculosis test</legend><label class="choice"><input type="radio" name="tb-baseline" value="test" ${baseline==="test"?"checked":""}> TB test within the past 12 months</label><label class="choice"><input type="radio" name="tb-baseline" value="prior" ${baseline==="prior"?"checked":""}> Documented prior positive TB test</label>${testFields}${priorFields}</fieldset>` : "";
+  const questions = showQuestions ? `<h3>${esc(form.title)}</h3><p>Symptoms in the past 12 months. Answer yes or no for each item.</p><table><thead><tr><th>Item</th><th>Yes</th><th>No</th></tr></thead><tbody>${ynRows(form.questions.slice(0,6), symptoms, "tb-sx", 0)}</tbody></table><table><tbody>${ynRows(form.questions.slice(6), symptoms, "tb-sx", 6)}</tbody></table>${baseline==="prior" ? `<h3>TB risk assessment</h3><table><thead><tr><th>Item</th><th>Yes</th><th>No</th></tr></thead><tbody>${ynRows(form.risks, risks, "tb-risk", 0)}</tbody></table>` : ""}<label class="choice"><input id="tb-education" type="checkbox" ${state.education?"checked":""}> ${esc(form.educationLabel)}</label>${anyYes ? `<div class="error"><p id="tb-yes-notice">${esc(form.yesNotice)}</p>${uploadBlock("tb-review")}<p class="hint">${fileNames("tb-review")}</p></div>` : ""}<div class="grid">${field("name-tb","Print Name",{required:true, bind:"drafts.tb"})}${field("tb-date","Date",{required:true, type:"date", bind:"imm.tb.formDate", max:todayISO()})}</div><h3>Signature</h3>${S.signatures.tb ? `<p class="ok">Signed by <strong>${esc(S.signatures.tb.signedBy)}</strong> at <time datetime="${esc(S.signatures.tb.signedAt)}">${esc(S.signatures.tb.signedAt)}</time></p><p><button class="btn" type="button" data-action="clear-sig" data-id="tb">Sign again</button></p>` : padHtml("tb")+`<p><button class="btn primary" type="button" data-action="sign" data-id="tb">Sign</button></p>`}` : "";
+  const heading = S.applicationType==="initial" ? "Tuberculosis test" : form.title;
+  return `<section class="tb-form" aria-labelledby="tb-heading"><h3 id="tb-heading">${esc(heading)}</h3>${baselineHtml}${questions}<footer>${esc(form.footer)}</footer></section>`;
 }
 function renderDocuments(){
   const r = req();
@@ -292,18 +303,35 @@ function sync(){
   if (selectedRole) S.role = selectedRole.value;
 }
 function setPath(path, value){const parts=path.split("."); let obj=S; for(let i=0;i<parts.length-1;i++){ if(obj[parts[i]]==null) obj[parts[i]]=/^\d+$/.test(parts[i+1])?[]:{}; obj=obj[parts[i]]; } obj[parts[parts.length-1]] = value;}
+function tbAnswered(list, answers){ return list.some((_, i) => answers[i]!=="Yes" && answers[i]!=="No"); }
 function tbErrors(errs){
   const state = S.imm.tb || {};
   const symptoms = S.tbSymptoms || {};
+  const risks = S.tbRisk || {};
   const form = SUMMIT_CONFIG.tbForm;
-  const anyYes = form.symptoms.some((_, i) => symptoms[i]==="Yes");
   const baseline = state.baseline || (S.applicationType==="initial" ? "test" : "education");
-  if (S.applicationType==="initial" && baseline==="test" && (!(S.docFiles["imm-tb"]||[]).length || !state.date)) errs.push({message:"Upload an IGRA or TST from the past 12 months and enter the test date."});
-  if (S.applicationType==="initial" && baseline==="prior" && !(S.docFiles["imm-tb"]||[]).length) errs.push({message:"Upload the chest X-ray for the prior positive tuberculosis test."});
-  if (!state.reviewed) errs.push({message:"Confirm that you reviewed the tuberculosis education topics."});
-  if (form.symptoms.some((_, i) => symptoms[i]!=="Yes" && symptoms[i]!=="No")) errs.push({message:"Answer yes or no for every tuberculosis symptom."});
-  if (anyYes && !(S.docFiles["tb-review"]||[]).length && !(S.docFiles["imm-tb"]||[]).length) errs.push({message:"A yes answer requires a TB test or chest X-ray upload."});
-  if (!state.titleRole || !state.formDate || state.formDate > todayISO() || !S.signatures.tb) errs.push({message:"Complete the tuberculosis acknowledgment: print name, title, date, and signature."});
+  const showQuestions = S.applicationType!=="initial" || baseline==="prior";
+  const anyYes = form.questions.some((_, i) => symptoms[i]==="Yes") || (baseline==="prior" && form.risks.some((_, i) => risks[i]==="Yes"));
+  const earliest = shift(todayISO(), -12, 0);
+  if (S.applicationType==="initial" && baseline==="test") {
+    if (state.testType!=="igra" && state.testType!=="tst") errs.push({message:"Choose IGRA (QuantiFERON/T-SPOT) or TST."});
+    if (!(S.docFiles["imm-tb"]||[]).length || !state.date || state.date < earliest || state.date > todayISO()) errs.push({message:"Upload an IGRA or TST dated within the past 12 months."});
+    if (state.result!=="Negative" && state.result!=="Positive") errs.push({message:"Enter the TB test result."});
+    if (state.testType==="tst" && !/^\d{1,2}$/.test(String(state.induration||""))) errs.push({message:"Enter the TST induration in millimeters."});
+  }
+  if (S.applicationType==="initial" && baseline==="prior") {
+    if (!state.positiveDate || state.positiveDate > todayISO()) errs.push({message:"Enter the date of the positive TB test."});
+    if (!state.cxrDate || state.cxrDate > todayISO() || !(S.docFiles["imm-tb"]||[]).length || !state.cxrClear) errs.push({message:"Upload a chest X-ray report, enter its date, and confirm it shows no active TB."});
+    if (state.treatment!=="none" && state.treatment!=="completed" && state.treatment!=="other") errs.push({message:"Choose the TB treatment history."});
+    if (state.treatment==="other" && !String(state.treatmentText||"").trim()) errs.push({message:"Describe the other TB treatment."});
+    if (tbAnswered(form.risks, risks)) errs.push({message:"Answer every TB risk assessment question."});
+  }
+  if (showQuestions) {
+    if (tbAnswered(form.questions, symptoms)) errs.push({message:"Answer yes or no for every TB screening question."});
+    if (!state.education) errs.push({message:"Confirm that you received annual TB education."});
+    if (anyYes && !(S.docFiles["tb-review"]||[]).length) errs.push({message:form.yesNotice});
+    if (!state.formDate || state.formDate > todayISO() || !S.signatures.tb) errs.push({message:"Sign and date the TB screening questionnaire."});
+  }
 }
 function validate(id){
   const r = req();
@@ -371,8 +399,11 @@ async function payload(){
   for (const id of (r&&r.immunizations)||[]) {
     const state = S.imm[id]||{};
     if (id==="tb") {
-      const symptoms = SUMMIT_CONFIG.tbForm.symptoms.map((text, i) => ({text, answer:(S.tbSymptoms||{})[i]||""}));
-      immunizations.push({id, choice: S.applicationType==="initial" ? (state.baseline||"test") : "education", date: state.date||"", files: await filesOf("imm-tb"), reviewFiles: await filesOf("tb-review"), reviewed: !!state.reviewed, symptoms, printName: S.drafts.tb||"", titleRole: state.titleRole||"", formDate: state.formDate||"", npi: state.npi||"", signature: S.signatures.tb||null});
+      const form = SUMMIT_CONFIG.tbForm;
+      const baseline = S.applicationType==="initial" ? (state.baseline||"test") : "education";
+      const questions = form.questions.map((text, i) => ({text, answer:(S.tbSymptoms||{})[i]||""}));
+      const risks = baseline==="prior" ? form.risks.map((text, i) => ({text, answer:(S.tbRisk||{})[i]||""})) : [];
+      immunizations.push({id, choice: baseline, testType: state.testType||"", date: state.date||"", result: state.result||"", induration: state.induration||"", positiveDate: state.positiveDate||"", cxrDate: state.cxrDate||"", cxrClear: !!state.cxrClear, treatment: state.treatment||"", treatmentText: state.treatmentText||"", files: await filesOf("imm-tb"), reviewFiles: await filesOf("tb-review"), questions, risks, education: !!state.education, printName: S.drafts.tb||"", formDate: state.formDate||"", signature: S.signatures.tb||null});
       continue;
     }
     const declined = state.choice==="decline";
@@ -438,9 +469,14 @@ document.addEventListener("change", e => {
   if (el.id==="bylaws-read") S.bylawsRead = el.checked;
   if (el.id==="specimen-changed") { S.specimenChanged=el.checked; render(); }
   if (el.id==="flu-edu" || el.id==="flu-asked" || el.id==="flu-mask") { const key = el.id==="flu-edu" ? "educated" : el.id==="flu-asked" ? "questionsAnswered" : "mask"; S.imm.flu = Object.assign({}, S.imm.flu, {[key]: el.checked}); }
-  if (el.id==="tb-reviewed") S.imm.tb = Object.assign({}, S.imm.tb, {reviewed: el.checked});
+  if (el.id==="tb-education") S.imm.tb = Object.assign({}, S.imm.tb, {education: el.checked});
+  if (el.id==="tb-cxr-clear") S.imm.tb = Object.assign({}, S.imm.tb, {cxrClear: el.checked});
+  if (el.id==="tb-test-type") { S.imm.tb = Object.assign({}, S.imm.tb, {testType: el.value}); render(); return; }
+  if (el.id==="tb-result") S.imm.tb = Object.assign({}, S.imm.tb, {result: el.value});
+  if (el.id==="tb-treatment") { S.imm.tb = Object.assign({}, S.imm.tb, {treatment: el.value}); render(); return; }
   if (el.name==="tb-baseline") { S.imm.tb = Object.assign({}, S.imm.tb, {baseline: el.value}); render(); return; }
   if (el.name && el.name.indexOf("tb-sx-")===0) { S.tbSymptoms = Object.assign({}, S.tbSymptoms); S.tbSymptoms[el.dataset.index] = el.value; render(); return; }
+  if (el.name && el.name.indexOf("tb-risk-")===0) { S.tbRisk = Object.assign({}, S.tbRisk); S.tbRisk[el.dataset.index] = el.value; render(); return; }
   if (el.id==="fluoro-exclusions") S.fluoroExclusions=el.checked;
   if (el.id==="resign-ack") S.resignation.acknowledged=el.checked;
   if (el.name==="scope") { S.resignation.scope=el.value; render(); }
