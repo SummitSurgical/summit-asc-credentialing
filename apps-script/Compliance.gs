@@ -106,6 +106,9 @@ function milestoneExpirationItems_(dates, staff) {
   var rows = [
     { item: "Appointment end", date: dates.appointmentEnd },
     { item: "Reappraisal due", date: dates.appointmentEnd ? reappraisalDue_(dates.appointmentEnd) : "" },
+    { item: "Governing Body review due", date: dates.appointmentEnd ? addDaysIso_(dates.appointmentEnd, -60) : "" },
+    { item: "Report to Medical Director due", date: dates.appointmentEnd ? addDaysIso_(dates.appointmentEnd, -30) : "" },
+    { item: "Medical Director report due", date: dates.appointmentEnd ? addDaysIso_(dates.appointmentEnd, -15) : "" },
     { item: "Temporary privileges end", date: dates.tempEnd },
     { item: "Next peer evaluation due", date: dates.peerDue },
     { item: "Infection control training due", date: dates.infectionDue },
@@ -244,6 +247,25 @@ function sendPeerInvites_(cfg, value) {
     });
   });
   return invites;
+}
+function malpracticeLimitFlag_(per, aggregate) {
+  if (Number(per) >= 1000000 && Number(aggregate) >= 3000000) return "";
+  return "Below bylaws minimum of $1,000,000 per claim and $3,000,000 aggregate.";
+}
+function deferralDue_(decisionDate) {
+  return addMonthsIso_(decisionDate, 3);
+}
+function adverseActionNotice_(recommendation, decisions) {
+  if (recommendation === "Reject") return true;
+  var limited = false;
+  Object.keys(decisions || {}).forEach(function (name) {
+    var decision = (decisions[name] || {}).decision;
+    if (decision === "deny" || decision === "conditions") limited = true;
+  });
+  return limited;
+}
+function adverseMailSentence_() {
+  return "The bylaws require notice of a denial, curtailment, or limitation by registered mail, and a hearing if the practitioner requests one within 30 days. Do not send this notice to the applicant from the portal.";
 }
 function reviewerBlocked_(reviewerEmail, applicantEmail) {
   var reviewer = String(reviewerEmail || "").toLowerCase();
