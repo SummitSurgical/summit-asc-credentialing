@@ -115,7 +115,7 @@ function role_(id, label, group, form, licensee) {
     common.malpractice = true; common.caseLog = true;
     common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "residency", "board_cert", "nv_md", "npi_doc", "malpractice", "case_log", "bls", "cme"];
     common.optionalDocs = ["fellowship"];
-    common.schools = [{ id: "medical_school", label: "Medical school" }, { id: "residency", label: "Residency program" }];
+    common.schools = [{ id: "medical_school", label: "Medical school (MD or DO)" }, { id: "residency", label: "Residency program" }];
     common.requiredDocs.push("dea");
     common.ifHeldDocs.push("nv_pharmacy");
     if (id !== "md_rad") {
@@ -244,6 +244,8 @@ SUMMIT_CONFIG.policy = {
 };
 SUMMIT_CONFIG.limitNotice = "The practitioner may perform only the procedures and treatments marked Granted or Approved and must not perform a surgical procedure or provide a treatment for which privileges have not been granted. Privileges are granted for the limited time shown, are subject to periodic review and reappraisal, and may be restricted, suspended or withdrawn as the Medical Staff Bylaws provide.";
 SUMMIT_CONFIG.crnaSupervisionLine = "Anesthesia is administered under the supervision of the operating physician.";
+SUMMIT_CONFIG.medicalStaffDegrees = ["MD", "DO"];
+SUMMIT_CONFIG.medicalStaffMembership = "Medical staff membership is limited to a physician with an MD or DO degree who is licensed in Nevada.";
 SUMMIT_CONFIG.peerEvaluation = {
   scale: ["Exceeds", "Meets", "Below", "Cannot assess"],
   questions: [

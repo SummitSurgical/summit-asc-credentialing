@@ -183,7 +183,7 @@ function letterHtml_(model) {
   var authority = model.authority || "action by written delegation dated ___";
   var body = (template.paragraphs || []).map(function (paragraph) {
     return "<p>" + htmlEscape_(String(paragraph).replace(/\{staffCategory\}/g, staffCategory).replace(/\{authority\}/g, authority)) + "</p>";
-  }).join("") + "<p>" + htmlEscape_(SUMMIT_CONFIG.limitNotice) + "</p>" + (model.role === "crna" ? "<p>" + htmlEscape_(SUMMIT_CONFIG.crnaSupervisionLine) + "</p>" : "");
+  }).join("") + (medicalStaffRole_(model.role) && model.kind !== "temporary" ? "<p>" + htmlEscape_(SUMMIT_CONFIG.medicalStaffMembership) + "</p>" : "") + "<p>" + htmlEscape_(SUMMIT_CONFIG.limitNotice) + "</p>" + (model.role === "crna" ? "<p>" + htmlEscape_(SUMMIT_CONFIG.crnaSupervisionLine) + "</p>" : "");
   var rows = (model.lines || []).map(function (line) {
     return "<tr><td>" + htmlEscape_(line.name) + "</td><td>" + htmlEscape_(line.status) + "</td><td>" + htmlEscape_(line.conditions || "") + "</td></tr>";
   }).join("");
