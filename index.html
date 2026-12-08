@@ -167,7 +167,38 @@ const RELEASE = docHtml("release");
 const MEDICARE = docHtml("medicare");
 const PROVIDER = docHtml("provider");
 const STAFF_PROVIDER = docHtml("provider_staff");
-function bylawsLink(){return `<p>${esc((SUMMIT_CONFIG.policy&&SUMMIT_CONFIG.policy.bylawsNotice)||"Medical Staff Bylaws available from the administrator")}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
+function bylawsLink(){
+  const label = S.bylawsLabel || (typeof BYLAWS_LABEL === "string" && BYLAWS_LABEL) || "View Medical Staff Bylaws (DRAFT for testing)";
+  return `<p><button class="btn" type="button" id="view-bylaws" data-action="view-bylaws">${esc(label)}</button></p><p>${esc((SUMMIT_CONFIG.policy&&SUMMIT_CONFIG.policy.bylawsNotice)||"Medical Staff Bylaws available from the administrator")}</p>${docHtml("bylaws")}<label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;
+}
+async function fetchBylaws(){
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  const response = await fetch(APPS_SCRIPT_URL + join + "action=bylaws", {method:"GET", redirect:"follow"});
+  return JSON.parse(await response.text());
+}
+function openBase64File(data, mime){
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  window.open(URL.createObjectURL(new Blob([bytes], {type: mime || "application/pdf"})), "_blank");
+}
+async function openBylaws(){
+  const button = document.getElementById("view-bylaws");
+  if (button) button.disabled = true;
+  try {
+    const file = (S.bylawsFile && S.bylawsFile.data) ? S.bylawsFile : await fetchBylaws();
+    if (!file || file.status !== "file" || !file.data) throw new Error((file && file.message) || "The bylaws could not be opened.");
+    S.bylawsFile = file;
+    if (file.label) S.bylawsLabel = file.label;
+    if (button && file.label) button.textContent = file.label;
+    openBase64File(file.data, file.mime);
+  } catch (err) {
+    S.errors = [{message: err.message || "The bylaws could not be opened."}];
+    render();
+    return;
+  }
+  if (button) button.disabled = false;
+}
 
 function renderStart(){
   const types = SUMMIT_CONFIG.applicationTypes.map(t => `<label class="choice"><input type="radio" name="applicationType" value="${t.id}" ${S.applicationType===t.id?"checked":""}> ${esc(t.label)}</label>`).join("");
@@ -387,6 +418,18 @@ function render(){
   nav.hidden = !S.step || !!S.result;
   document.getElementById("pills").innerHTML = list.map((step,i)=>`<li class="${i===S.step?"now":""}" ${i===S.step?'aria-current="step"':""}>${esc(step.label)}</li>`).join("");
   mountPads();
+  if (id === "agreements" && !S.bylawsLabelFetched) {
+    S.bylawsLabelFetched = true;
+    fetchBylaws().then(file => {
+      if (!file) return;
+      if (file.label) {
+        S.bylawsLabel = file.label;
+        const button = document.getElementById("view-bylaws");
+        if (button) button.textContent = file.label;
+      }
+      if (file.status === "file" && file.data) S.bylawsFile = file;
+    }).catch(() => {});
+  }
   const box = document.getElementById("error-summary");
   if (box) box.focus();
 }
@@ -856,6 +899,7 @@ document.addEventListener("submit", e => { if (e.target.matches("form")) { e.pre
 document.addEventListener("click", e => {
   const btn = e.target.closest("button");
   if (!btn) return;
+  if (btn.dataset.action==="view-bylaws") { openBylaws(); return; }
   if (btn.dataset.action==="back") { S.step=Math.max(0,S.step-1); S.errors=[]; render(); }
   if (btn.dataset.action==="start-over") { startOver(); return; }
   if (btn.dataset.action==="save-later") { saveLater(); return; }

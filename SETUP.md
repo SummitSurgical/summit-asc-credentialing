@@ -32,6 +32,8 @@ Set these in Project Settings. `setup` writes the folder and spreadsheet ids and
 | `NOTIFY_EMAIL` | Yes | One address for the submission notice. |
 | `SAM_API_KEY` | No | SAM.gov exclusions API key. If it is missing, the SAM row says `Manual check needed` and the application still saves. |
 | `BYLAWS_URL` | No | Included in the office email when set. The page uses the `BYLAWS_URL` constant in `index.html`. |
+| `BYLAWS_FILE_ID` | No | Drive file id of the Medical Staff Bylaws PDF. Overrides `BYLAWS_FILE_ID` in `Config.gs`. The public `action=bylaws` link serves only this file. |
+| `BYLAWS_LABEL` | No | Link text on the bylaws attestation. When empty, the portal shows `View Medical Staff Bylaws (DRAFT for testing)`. Set this after adoption to drop the draft wording. |
 | `MAX_FILE_BYTES` | No | Default `4194304`. Allowed 1000 through 8388608. |
 | `MAX_PAYLOAD_CHARS` | No | Default `30000000`. Allowed 10000 through 45000000. |
 | `MAX_TOTAL_BYTES` | No | Default `18874368`. Allowed 10000 through 41943040. |

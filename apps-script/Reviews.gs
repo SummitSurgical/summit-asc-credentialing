@@ -529,7 +529,9 @@ function beginStage_(cfg, reference, stage) {
   }
   if (openReview_(cfg, reference, stage)) return { status: "ok", review: "Already waiting on " + stage };
   var token = newToken_();
-  writeReviewRow_(cfg, { hash: sha_(token), reference: reference, stage: stage, expires: reviewExpires_(), created: Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd") });
+  var hash = sha_(token);
+  if (!hash) return { status: "error", message: "The review link could not be created." };
+  writeReviewRow_(cfg, { hash: hash, reference: reference, stage: stage, expires: reviewExpires_(), created: Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd") });
   var roleLabel = stage === "gb" ? "Governing Body Chair" : (stage === "administrator" ? "Administrator temporary privileges" : (stage === "md_letter" ? "Medical Director appointment letter" : "Medical Director"));
   var email = stage === "gb" ? props.gbEmail : (stage === "administrator" ? (props.administratorEmail || cfg.notify) : props.mdEmail);
   sendRoleMail_(cfg, email, roleLabel, reference, token, record);
@@ -540,6 +542,7 @@ function beginStage_(cfg, reference, stage) {
 
 function findTokenRow_(cfg, token) {
   var hash = sha_(token);
+  if (!hash) return null;
   var sheet = reviewSheet_(cfg);
   if (sheet.getLastRow() < 2) return null;
   var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();

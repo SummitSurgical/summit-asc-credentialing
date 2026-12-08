@@ -2,11 +2,11 @@
  * One print-ready surveyor PDF per applicant.
  * pdf-lib is bundled in PdfLib.gs. Large folders continue on a one-shot trigger.
  */
-/* global PDFLib, DriveApp, DocumentApp, Utilities, PropertiesService, ScriptApp, SpreadsheetApp, ZONE, ADMIN_EMAIL, PSV_FOOTER, safeName_, lockDown_, simplePdf_, mailAdmin_, applicationRecord_, folderFromRecord_, setApplicationCells_, readSnapshot_, htmlToPdfBlob_, personFileName_ */
+/* global PDFLib, DriveApp, DocumentApp, Utilities, PropertiesService, ScriptApp, SpreadsheetApp, ZONE, ADMIN_EMAIL, PSV_FOOTER, safeName_, lockDown_, simplePdf_, mailAdmin_, applicationRecord_, folderFromRecord_, setApplicationCells_, readSnapshot_, htmlToPdfBlob_, personFileName_, bylawsFileId_, bylawsLabel_ */
 
-var PACKET_SEQUENCE = ["application", "attestations", "tb", "influenza", "delineation", "temporary", "appointment", "license", "dea", "board", "cv", "insurance", "caselog", "references", "lifesupport", "uploads", "psv", "npdb", "oig", "sam", "websites", "other"];
+var PACKET_SEQUENCE = ["application", "bylaws", "attestations", "tb", "influenza", "delineation", "temporary", "appointment", "license", "dea", "board", "cv", "insurance", "caselog", "references", "lifesupport", "uploads", "psv", "npdb", "oig", "sam", "websites", "other"];
 var PACKET_TITLES = {
-  application: "Application", attestations: "Signed attestations and releases", tb: "Tuberculosis education and acknowledgment",
+  application: "Application", bylaws: "Medical Staff Bylaws", attestations: "Signed attestations and releases", tb: "Tuberculosis education and acknowledgment",
   influenza: "Influenza and mask acknowledgments", delineation: "Delineation of privileges", temporary: "Temporary privileges letter",
   appointment: "Appointment letter", license: "License and registrations", dea: "DEA and pharmacy", board: "Board certification",
   cv: "Curriculum vitae", insurance: "Insurance", caselog: "Case logs", references: "References", lifesupport: "Life support certification",
@@ -93,6 +93,28 @@ function adminRebuildCombined_(cfg, params) {
   return { status: "ok", message: "The combined credentialing file will be rebuilt." };
 }
 
+var BYLAWS_PACKET_MAX_BYTES = 750 * 1024;
+function bylawsPacketBytes_() {
+  var id = "";
+  var label = "Medical Staff Bylaws";
+  try { id = bylawsFileId_(); } catch (err) { console.error(err); }
+  try { label = bylawsLabel_(); } catch (err) { console.error(err); }
+  function reference() {
+    return placeholderPdf_("Medical Staff Bylaws", "Version: " + label + "\nDrive file id: " + (id || "not configured") + "\nThe full bylaws PDF stays in the credentialing folder and is not copied into this file.");
+  }
+  if (id && typeof DriveApp !== "undefined") {
+    try {
+      var file = DriveApp.getFileById(id);
+      var mime = "";
+      try { mime = file.getMimeType() || ""; } catch (err) { mime = ""; }
+      var size = file.getSize();
+      if (size > 0 && size <= BYLAWS_PACKET_MAX_BYTES && (mime === "application/pdf" || /\.pdf$/i.test(file.getName()))) {
+        return { title: "Medical Staff Bylaws", bytes: file.getBlob().getBytes() };
+      }
+    } catch (err) { console.error(err); }
+  }
+  return { title: "Medical Staff Bylaws", bytes: reference() };
+}
 function placeholderPdf_(title, detail) {
   var lines = [title, "", detail || "This file could not be converted. It is still stored in the applicant folder."];
   return Utilities.newBlob(simplePdf_(lines, PSV_FOOTER), "application/pdf").getBytes();
@@ -191,6 +213,8 @@ async function buildOneCombined_(reference, notify) {
   var sections = [];
   var summary = placeholderPdf_("Application summary", [snapshot.personal.lastName + ", " + snapshot.personal.firstName, snapshot.roleLabel, snapshot.typeLabel, "Reference " + reference, "Status " + (record.Status || "")].join("\n"));
   sections.push({ title: PACKET_TITLES.application, bytes: summary });
+  var bylawsPart = bylawsPacketBytes_();
+  if (bylawsPart && bylawsPart.bytes) sections.push({ title: bylawsPart.title, bytes: bylawsPart.bytes, kind: "bylaws" });
   for (var i = 0; i < ordered.length; i++) {
     if (Date.now() - started > 240000) return "continue";
     var match = null;

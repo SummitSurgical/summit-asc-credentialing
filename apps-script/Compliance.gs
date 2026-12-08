@@ -339,10 +339,14 @@ function sendPeerInvites_(cfg, reference, fromAdmin) {
   if (!contacts.length) return { status: "ok", sent: 0, message: "No references are on file for that application." };
   var peerSheet = ensureSheet_(SpreadsheetApp.openById(cfg.sheetId), "Peer Evaluations", PEER_HEADERS);
   var sent = 0;
+  var hashFailed = false;
   contacts.forEach(function (contact) {
+    if (hashFailed) return;
     var token = newToken_();
+    var hash = sha_(token);
+    if (!hash) { hashFailed = true; return; }
     var link = String(PORTAL_URL || "").replace(/\/+$/, "") + "/?peer=" + token;
-    peerSheet.appendRow([sha_(token), reference, contact["Full Name"] || "", contact.Email, "Sent", new Date().toISOString(), "", "", "", "", ""]);
+    peerSheet.appendRow([hash, reference, contact["Full Name"] || "", contact.Email, "Sent", new Date().toISOString(), "", "", "", "", ""]);
     if (typeof MailApp !== "undefined") {
       MailApp.sendEmail({
         to: contact.Email,
@@ -354,6 +358,7 @@ function sendPeerInvites_(cfg, reference, fromAdmin) {
     }
     sent++;
   });
+  if (hashFailed) return { status: "error", message: "The peer invitations could not be sent." };
   try { setApplicationCells_(cfg, reference, { "Peer Invites Sent": "Yes" }); } catch (err) { console.error(err); }
   return { status: "ok", sent: sent, message: "Peer invitations were sent." };
 }
@@ -362,6 +367,7 @@ function peerPayload_(cfg, token) {
   var rows = [];
   try { rows = sheetObjects_(SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Peer Evaluations")); } catch (err) { console.error(err); }
   var hash = sha_(token);
+  if (!hash) return { status: "error", message: "This peer evaluation link is not valid." };
   var found = null;
   rows.forEach(function (row) { if (String(row["Token Hash"] || "") === hash) found = row; });
   if (!found) return { status: "error", message: "This peer evaluation link is not valid." };
@@ -381,6 +387,7 @@ function savePeerResponse_(cfg, body) {
     var headers = values[0];
     var hashCol = headers.indexOf("Token Hash");
     var hash = sha_(token);
+    if (!hash) return { status: "error", message: "This peer evaluation link is not valid." };
     var found = -1;
     for (var i = 1; i < values.length; i++) if (String(values[i][hashCol]) === hash) found = i;
     if (found < 0) return { status: "error", message: "This peer evaluation link is not valid." };
