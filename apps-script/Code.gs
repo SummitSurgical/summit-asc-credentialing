@@ -64,6 +64,19 @@ var MANUAL_CHECKS = [
 
 function doGet(e) {
   var params = e && e.parameter ? e.parameter : {};
+  var clientFileId = String(params.clientFileId || "").trim();
+  if (clientFileId) {
+    try {
+      var uploadCfg = readConfig_();
+      if (uploadCfg.error) return json_(uploadCfg.error);
+      var found = findConfirmedUpload_(uploadCfg, String(params.clientSubmissionId || ""), clientFileId);
+      if (found) return json_(found);
+      return json_({ status: "pending", message: "The upload was not confirmed yet." });
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The upload could not be confirmed." });
+    }
+  }
   var resume = String(params.resume || "").trim();
   if (resume) {
     try {
@@ -1823,6 +1836,9 @@ function draftAction_(action, data, cfg) {
 function handleUpload_(data, cfg) {
   var clientId = safeClientId_(data.clientSubmissionId);
   if (!clientId) return { status: "error", message: "This file could not be uploaded." };
+  var clientFileId = safeClientId_(data.clientFileId);
+  var prior = confirmedUpload_(cfg, clientId, clientFileId, false);
+  if (prior && prior.status === "stored") return prior;
   var decoded = decodeUpload_(data.data, DRAFT_MAX_FILE);
   if (decoded === "too-big") return { status: "error", message: "This file is too large to send. Please use a file under 20 MB." };
   if (!decoded || decoded.length < 8 || decoded.length > DRAFT_MAX_FILE) return { status: "error", message: "This file could not be read." };
@@ -1833,7 +1849,10 @@ function handleUpload_(data, cfg) {
   var folder = draftFolder_(cfg, clientId, true);
   var created = folder.createFile(Utilities.newBlob(decoded, sniffed, name));
   lockDown_(created);
-  return { status: "stored", fileId: created.getId(), name: name, size: decoded.length, mime: sniffed };
+  stampUpload_(created, clientFileId);
+  var stored = { status: "stored", fileId: created.getId(), name: name, size: decoded.length, mime: sniffed };
+  rememberUpload_(clientFileId, stored);
+  return stored;
 }
 
 function handleChunk_(data, cfg) {
@@ -1841,9 +1860,12 @@ function handleChunk_(data, cfg) {
   var uploadId = safeClientId_(data.uploadId);
   var index = Number(data.index);
   var total = Number(data.total);
-  if (!clientId || !uploadId || index !== Math.floor(index) || total !== Math.floor(total) || index < 0 || total < 2 || total > 16 || index >= total) {
+  if (!clientId || !uploadId || index !== Math.floor(index) || total !== Math.floor(total) || index < 0 || total < 2 || total > 24 || index >= total) {
     return { status: "error", message: "This file could not be uploaded." };
   }
+  var clientFileId = safeClientId_(data.clientFileId);
+  var priorChunk = confirmedUpload_(cfg, clientId, clientFileId, true);
+  if (priorChunk && priorChunk.status === "chunk") return { status: "chunk", index: index };
   var decoded = decodeUpload_(data.data, DRAFT_CHUNK_MAX);
   if (decoded === "too-big" || !decoded || !decoded.length || decoded.length > DRAFT_CHUNK_MAX) {
     return { status: "error", message: "This file could not be uploaded. Try attaching it again." };
@@ -1853,6 +1875,8 @@ function handleChunk_(data, cfg) {
   removeNamed_(folder, name);
   var created = folder.createFile(Utilities.newBlob(decoded, "application/octet-stream", name));
   lockDown_(created);
+  stampUpload_(created, clientFileId);
+  rememberUpload_(clientFileId, { status: "chunk", index: index });
   return { status: "chunk", index: index };
 }
 
@@ -1860,9 +1884,12 @@ function handleFinish_(data, cfg) {
   var clientId = safeClientId_(data.clientSubmissionId);
   var uploadId = safeClientId_(data.uploadId);
   var total = Number(data.total);
-  if (!clientId || !uploadId || total !== Math.floor(total) || total < 2 || total > 16) {
+  if (!clientId || !uploadId || total !== Math.floor(total) || total < 2 || total > 24) {
     return { status: "error", message: "This file could not be uploaded." };
   }
+  var clientFileId = safeClientId_(data.clientFileId);
+  var priorDone = confirmedUpload_(cfg, clientId, clientFileId, false);
+  if (priorDone && priorDone.status === "stored") return priorDone;
   var folder = draftFolder_(cfg, clientId, false);
   if (!folder) return { status: "error", message: "This file could not be uploaded. Try attaching it again." };
   var parts = [];
@@ -1885,7 +1912,10 @@ function handleFinish_(data, cfg) {
   if (!sniffed || sniffed !== expected) return { status: "error", message: "The file must be a PDF, JPEG, or PNG whose contents match the file name." };
   var created = folder.createFile(Utilities.newBlob(merged, sniffed, name));
   lockDown_(created);
-  return { status: "stored", fileId: created.getId(), name: name, size: totalLen, mime: sniffed };
+  stampUpload_(created, clientFileId);
+  var stored = { status: "stored", fileId: created.getId(), name: name, size: totalLen, mime: sniffed };
+  rememberUpload_(clientFileId, stored);
+  return stored;
 }
 
 function cleanStoredFile_(source, spec, label, cfg, errors) {
@@ -2046,6 +2076,62 @@ function purgeOldDrafts_() {
     if (status === "Submitted" || status === "Expired") continue;
     if (expires && expires < cfg.today) sheet.getRange(i + 2, col.Status + 1).setValue("Expired");
   }
+}
+
+function rememberUpload_(clientFileId, result) {
+  if (!clientFileId || !result) return;
+  try { CacheService.getScriptCache().put("up_" + clientFileId, JSON.stringify(result), 21600); }
+  catch (err) { console.error(err); }
+}
+
+function recallUpload_(clientFileId) {
+  if (!clientFileId) return null;
+  try {
+    var raw = CacheService.getScriptCache().get("up_" + clientFileId);
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    if (parsed && (parsed.status === "stored" || parsed.status === "chunk")) return parsed;
+  } catch (err) { console.error(err); }
+  return null;
+}
+
+function stampUpload_(file, clientFileId) {
+  if (!clientFileId) return;
+  try { file.setDescription(clientFileId); } catch (err) { console.error(err); }
+}
+
+function describedUpload_(cfg, clientId, clientFileId) {
+  var folder = draftFolder_(cfg, clientId, false);
+  if (!folder || !clientFileId) return null;
+  var files = folder.getFiles();
+  while (files.hasNext()) {
+    var file = files.next();
+    var desc = "";
+    try { desc = file.getDescription() || ""; } catch (err) { console.error(err); }
+    if (desc !== clientFileId) continue;
+    if (file.getName().indexOf("chunk-") === 0) return { status: "chunk" };
+    var stored = { status: "stored", fileId: file.getId(), name: file.getName(), mime: file.getMimeType(), size: file.getSize() };
+    rememberUpload_(clientFileId, stored);
+    return stored;
+  }
+  return null;
+}
+
+function confirmedUpload_(cfg, clientId, clientFileId, chunk) {
+  var cached = recallUpload_(clientFileId);
+  if (cached && cached.status === (chunk ? "chunk" : "stored")) return cached;
+  var found = describedUpload_(cfg, clientId, clientFileId);
+  if (!found) return null;
+  if (chunk && found.status === "chunk") return found;
+  if (!chunk && found.status === "stored") return found;
+  return null;
+}
+
+function findConfirmedUpload_(cfg, clientId, clientFileId) {
+  if (!safeClientId_(clientFileId)) return null;
+  var cached = recallUpload_(clientFileId);
+  if (cached) return cached;
+  return describedUpload_(cfg, clientId, clientFileId);
 }
 
 function draftFolder_(cfg, clientId, create) {
