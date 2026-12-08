@@ -1,6 +1,7 @@
 /* Shared credentialing rules for the static page and Apps Script.
    Keep this file identical to apps-script/Config.gs. */
 var APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxbZ3tHnBDAQ-X_SyLIdYaeH57ntZK3nSavI56YV8AXzUVNKn4ExEVRF6mpl_Y-jP_8Sw/exec";
+var PORTAL_URL = "https://summitsurgical.github.io/summit-asc-credentialing/";
 var SUMMIT_CONFIG = {
   immunizations: [
     { id: "hbv", label: "Hepatitis B", declinable: true, needsDate: false, hint: "Vaccine series or a positive titer. A signed declination is accepted." },
@@ -60,14 +61,15 @@ var SUMMIT_CONFIG = {
     nv_pharmacy: { label: "Nevada Board of Pharmacy registration", number: true, numberLabel: "Nevada Board of Pharmacy number", expires: true },
     npi_doc: { label: "NPI confirmation", hint: "NPPES letter or a screenshot of the NPI registry." },
     malpractice: { label: "Malpractice face sheet", hint: "Declarations page showing at least $1,000,000 per occurrence and $3,000,000 aggregate." },
-    case_log: { label: "24-month case log" },
+    case_log: { label: "Case log for the past 12 months (24 months for neurosurgery) for physicians and CRNAs" },
+    health_clearance: { label: "Health clearance", hint: "Upload a physical examination, or a health care provider's certification that you are in good health and free of active tuberculosis and any communicable disease that poses an immediate threat to patients." },
     bls: { label: "BLS certification", expires: true },
     acls: { label: "ACLS certification", expires: true },
     pals: { label: "PALS certification", expires: true },
-    fluoro_train: { label: "Fluoroscopy training", hint: "Training for the fluoroscopy privileges you are requesting. This is not authorization to operate the C-arm." },
-    fluoro_train: { label: "Fluoroscopy training" },
+    fluoro_train: { label: "Fluoroscopy Permit / Radiation Safety Training", hint: "Required when you request fluoroscopy use and supervision, or another fluoroscopy privilege." },
+    sedation_training: { label: "Moderate sedation training or attestation" },
     cme: { label: "CME or CEU record", hint: "Documentation for the current license cycle." },
-    ref_letters: { label: "Reference letters" },
+    ref_letters: { label: "Reference letters", hint: "Optional. A letter may be attached to each reference instead of this combined file." },
     ahp_application: { label: "Allied health professional application" },
     supervising_agreement: { label: "Supervising physician agreement" },
     job_description: { label: "Signed job description" },
@@ -94,16 +96,16 @@ var SUMMIT_CONFIG = {
 function role_(id, label, group, form, licensee) {
   var common = {
     id: id, label: label, group: group, privilegeForm: form, licensee: licensee,
-    caqh: false, cmeFile: false, cmeAttestation: false, references: 2, referenceLetters: false,
+    caqh: false, cmeFile: false, cmeAttestation: false, references: 2, referenceLetters: false, referenceSpecialty: false,
     npiRequired: false, malpractice: false, caseLog: false, acls: "no",
     requiredDocs: [], ifHeldDocs: [], optionalDocs: [], privileges: [], fluoroPrivileges: [],
     schools: [{ id: "school", label: "School or program" }]
   };
   if (id === "md_pain" || id === "anesthesiologist" || id === "md_neuro" || id === "md_rad") {
     common.caqh = true; common.cmeFile = true; common.cmeAttestation = true;
-    common.references = 3; common.referenceLetters = true; common.npiRequired = true;
+    common.references = 3; common.referenceSpecialty = true; common.npiRequired = true;
     common.malpractice = true; common.caseLog = true;
-    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "residency", "board_cert", "nv_md", "npi_doc", "malpractice", "case_log", "bls", "cme", "ref_letters"];
+    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "residency", "board_cert", "nv_md", "npi_doc", "malpractice", "case_log", "bls", "cme"];
     common.optionalDocs = ["fellowship"];
     common.schools = [{ id: "medical_school", label: "Medical school" }, { id: "residency", label: "Residency program" }];
     if (id !== "md_rad") {
@@ -112,6 +114,10 @@ function role_(id, label, group, form, licensee) {
     } else {
       common.ifHeldDocs.push("dea", "nv_pharmacy");
       common.requiredDocs.push("job_description");
+      common.caseLog = false;
+      common.requiredDocs = common.requiredDocs.filter(function (docId) { return docId !== "case_log"; });
+      common.privilegeForm = "radiology";
+      common.privileges = [];
     }
   }
   if (id === "md_pain") {
@@ -125,9 +131,9 @@ function role_(id, label, group, form, licensee) {
   }
   if (id === "crna") {
     common.caqh = true; common.cmeFile = true; common.cmeAttestation = true;
-    common.references = 3; common.referenceLetters = true; common.npiRequired = true;
+    common.references = 2; common.referenceSpecialty = true; common.npiRequired = true;
     common.malpractice = true; common.caseLog = true; common.acls = "required";
-    common.requiredDocs = ["cv", "nv_rn", "nv_aprn", "nbcrna", "npi_doc", "degree_nursing", "degree_anesthesia", "malpractice", "case_log", "bls", "acls", "photo_id", "badge_photo", "ref_letters", "cme"];
+    common.requiredDocs = ["cv", "nv_rn", "nv_aprn", "nbcrna", "npi_doc", "degree_nursing", "degree_anesthesia", "malpractice", "case_log", "bls", "acls", "photo_id", "badge_photo", "cme"];
     common.ifHeldDocs = ["pals", "dea", "nv_pharmacy"];
     common.privileges = crnaPrivileges_();
     common.schools = [{ id: "nursing_school", label: "Nursing school" }, { id: "anesthesia_program", label: "Nurse anesthesia program" }];
@@ -154,8 +160,28 @@ function role_(id, label, group, form, licensee) {
   if (id === "ma") {
     common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "bls", "job_description"];
   }
+  if (common.group === "Physician" && common.privilegeForm) {
+    physicianSupervisionPrivileges_().forEach(function (item) {
+      if (common.privileges.indexOf(item) === -1) common.privileges.push(item);
+    });
+  }
+  common.requiredDocs.push("health_clearance");
   return common;
 }
+
+function physicianSupervisionPrivileges_() {
+  return [
+    "Ordering and monitoring of nurse-administered moderate (conscious) sedation",
+    "Supervision of Certified Registered Nurse Anesthetist (CRNA)-administered anesthesia",
+    "Fluoroscopy use and supervision (C-arm)"
+  ];
+}
+SUMMIT_CONFIG.physicianSupervision = {
+  section: "Sedation, Anesthesia Supervision and Fluoroscopy",
+  sedation: physicianSupervisionPrivileges_()[0],
+  crna: physicianSupervisionPrivileges_()[1],
+  fluoro: physicianSupervisionPrivileges_()[2]
+};
 
 function painPrivileges_() {
   return [
@@ -316,6 +342,7 @@ function requirementsFor(roleId, applicationType, flags) {
   var reason = "no";
   var references = 0;
   var referenceLetters = false;
+  var referenceSpecialty = false;
   var emergency = false;
   var providerOnFile = false;
 
@@ -323,7 +350,11 @@ function requirementsFor(roleId, applicationType, flags) {
     role.requiredDocs.forEach(function (id) { add(id, "required"); });
     role.ifHeldDocs.forEach(function (id) { add(id, "ifHeld"); });
     role.optionalDocs.forEach(function (id) { add(id, "optional"); });
-    if (flags.fluoro) add("fluoro_train", "required");
+    if (flags.fluoro || flags.fluoroPermit) add("fluoro_train", "required");
+    if (flags.sedation) {
+      add("sedation_training", "required");
+      if (role.acls !== "required") add("acls", "required");
+    }
     immunizations = SUMMIT_CONFIG.immunizations.map(function (item) { return item.id; });
     privilegeMode = role.privilegeForm ? "request" : "none";
     showJob = !role.privilegeForm;
@@ -334,7 +365,8 @@ function requirementsFor(roleId, applicationType, flags) {
     healthStatus = true;
     emergency = true;
     references = role.references;
-    referenceLetters = role.referenceLetters;
+    referenceLetters = false;
+    referenceSpecialty = !!role.referenceSpecialty;
     signatures = ["esign", "bylaws", "release", "medicare", "provider", "questionnaire", "peer_review", "hipaa", "background", "attachments", "health_status"];
     if (role.privilegeForm) signatures.push("privilege");
     if (showJob) signatures.push("job");
@@ -357,6 +389,11 @@ function requirementsFor(roleId, applicationType, flags) {
     else if (role.acls === "ifHeld" || role.ifHeldDocs.indexOf("acls") !== -1) add("acls", "ifHeld");
     if (role.caseLog) add("case_log", "required");
     if (role.cmeFile) add("cme", "required");
+    if (flags.fluoro || flags.fluoroPermit) add("fluoro_train", "required");
+    if (flags.sedation) {
+      add("sedation_training", "required");
+      if (role.acls !== "required") add("acls", "required");
+    }
     immunizations = ["flu", "tb"];
     privilegeMode = role.privilegeForm ? "request" : "none";
     showJob = !role.privilegeForm;
@@ -381,9 +418,11 @@ function requirementsFor(roleId, applicationType, flags) {
       add("case_log", "required");
       add("training_cert", "required");
     }
-    if (flags.addedFluoro) {
-      add("fluoro_train", "required");
-      signatures.push("fluoro");
+    if (flags.addedFluoro || flags.addedFluoroPermit) add("fluoro_train", "required");
+    if (flags.addedFluoro) signatures.push("fluoro");
+    if (flags.addedSedation) {
+      add("sedation_training", "required");
+      if (role.acls !== "required") add("acls", "required");
     }
     reason = "required";
     signatures = ["esign", "privilege", "provider", "release"].concat(flags.addedFluoro ? ["fluoro"] : []);
@@ -411,6 +450,7 @@ function requirementsFor(roleId, applicationType, flags) {
     reason: reason,
     references: references,
     referenceLetters: referenceLetters,
+    referenceSpecialty: referenceSpecialty,
     emergency: emergency,
     providerOnFile: providerOnFile,
     fluoro: !!flags.fluoro || !!flags.addedFluoro
@@ -461,9 +501,22 @@ function fluSeasonInfo_(today) {
 }
 
 SUMMIT_CONFIG.tbForm = {
-  title: "Annual TB Screening Questionnaire",
+  title: "ANNUAL TB EDUCATION & ACKNOWLEDGMENT",
+  citation: "Per CDC 2019 MMWR 68:439–443 & Nevada NAC 441A.375 — Annual education required in lieu of repeat TB testing",
+  topics: [
+    { topic: "What Is TB?", points: "Airborne bacterial infection (M. tuberculosis) spread by coughing, speaking, or sneezing from an active case." },
+    { topic: "Latent vs. Active", points: "Latent (LTBI): inactive, not contagious. Active: symptomatic and contagious — requires immediate evaluation." },
+    { topic: "Risk Factors", points: "TB exposure; travel to high-prevalence countries; immunocompromised status (HIV, diabetes, steroids)." },
+    { topic: "Signs & Symptoms", points: "Cough 3+ weeks, hemoptysis, chest pain, night sweats, unexplained weight loss, fever, or fatigue." },
+    { topic: "Exposure & Reporting", points: "Report any known TB exposure or symptoms to your supervisor immediately. Post-exposure testing will be arranged." },
+    { topic: "Infection Control", points: "Summit ASC maintains airborne precautions and ventilation controls. Do not report to work with TB symptoms." }
+  ],
+  instruction: "If YES to any item, notify your supervisor before signing.",
+  acknowledgment: "I confirm I have received the TB education above, completed the questionnaire truthfully, and understand my obligation to report TB symptoms or known exposure to my supervisor immediately.",
   yesNotice: "A Yes answer requires a TB test or chest X-ray and clinical evaluation before clearance",
   educationLabel: "I received annual TB education",
+  waiver: "Annual TB testing is waived based on the medical director's documented low-risk TB assessment, which must be renewed and kept on file each year.",
+  cxrNote: "Must be provided within 6 months of starting work.",
   questions: [
     "Cough over 3 weeks",
     "Coughing up blood",

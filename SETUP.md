@@ -15,7 +15,11 @@ The site is static: `index.html` and `config.js`. Submissions go to the Apps Scr
 
 The spreadsheet tabs are Applications, Verification Log, Expirations, and NPDB Query Prep. Headers are frozen and bold. Status and Result columns have dropdowns. Expirations rows are red when the date has passed, orange within 30 days, yellow within 60, and light yellow within 90. A row whose Status is `Renewed` is not colored.
 
-`setup` also installs monthly triggers: `refreshLeieMonthly` on day 2 at 5:00 Pacific, and `rescreenActiveMonthly` on day 2 at 6:00 Pacific.
+`setup` also installs the triggers. `refreshLeieMonthly` runs on day 2 at 5:00 Pacific, `rescreenActiveMonthly` runs on day 2 at 6:00 Pacific, and `sendExpirationReminders` runs every Monday at 7:00 Pacific. If the tracker already exists, run `installTriggers` once from the editor. It adds any missing trigger and does not create a second copy of one that is already there.
+
+Set Script Property `DRY_RUN` to `true` before a test run. The reminder function then writes the messages to the execution log and does not send email or mark a reminder as sent. Remove it, or set it to anything other than `true`, before the Monday job should email people.
+
+The provider message links to `PORTAL_URL` in `config.js` with `applicationType=document_update` and the reference number. No other personal information is placed in that address. The Expirations column `Last Reminder Sent` records the milestone and date. A document update clears it when that item is renewed.
 
 ## 2. Script Properties
 
@@ -55,11 +59,13 @@ const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
 
 Use an `https` URL for the bylaws. Until you do, the link asks the administrator for a copy. Publish `index.html` and `config.js` together. There is no build step.
 
-The browser posts JSON as `text/plain` so Apps Script does not need a CORS preflight. A successful response has `status: "received"` and a reference number. Reference numbers start with the application type: `INI`, `REAP`, `CHG`, `RES`, or `DOC`.
+The browser posts JSON as `text/plain` so Apps Script does not need a CORS preflight. Apps Script answers that post with a redirect. Following the redirect with another post returns HTTP 405, so the page reads the confirmation with a GET. Each submission has an id. Sending the same id again returns the saved reference and does not create a second record. A successful response has `status: "received"` and a reference number. The Applications column `Notification Email Sent` is `Yes` plus the time after the notice is sent, or `Failed:` plus the reason when sending fails. Reference numbers start with the application type: `INI`, `REAP`, `CHG`, `RES`, or `DOC`.
 
 ## 5. What happens after submit
 
-The applicant gets the reference number as soon as the folder and tracker row are saved. A one-minute trigger then runs:
+The applicant gets the reference number as soon as the folder and tracker row are saved. A one-minute trigger then runs the checks and saves `<Reference> - Primary Source Verification - YYYY-MM-DD.pdf` in that applicant's folder. The monthly rescreen saves `<Reference> - Primary Source Verification Rescreen - YYYY-MM-DD.pdf` for each active applicant. The Verification Log `Report Link` column points at that file. The PDF does not include the SAM exclusions key.
+
+A one-minute trigger then runs:
 
 - NPI against the NPPES registry, version 2.1. The log records taxonomy, status, and whether a Nevada practice location is listed.
 - OIG LEIE from `UPDATED.csv`. The file is cached in the parent folder and refreshed monthly. A name match is `Possible match, review`. No match records the file date. NPI is used when both sides have one.
@@ -75,7 +81,7 @@ Verification Log results use `Verified`, `Discrepancy`, `Possible match, review`
 | Type | What the applicant completes |
 | --- | --- |
 | Initial appointment | Full packet for the role, including education, specimen signature, and every attestation. |
-| Reappointment / revalidation | Name and email on file, changes since the last appointment, privilege form, current license, DEA, pharmacy, board certification, malpractice, BLS/ACLS, TB and flu, 24-month case log, and CME record. Education uploads and the specimen are skipped unless the specimen changed. |
+| Reappointment / revalidation | Name and email on file, changes since the last appointment, privilege form, current license, DEA, pharmacy, board certification, malpractice, BLS/ACLS, tuberculosis and influenza, case log for the past 12 months (24 months for neurosurgery) for physicians and CRNAs, and CME record. Education uploads and the specimen are skipped unless the specimen changed. Radiology does not include a case log. |
 | Change of privileges | Identity, add or remove on the privilege form, a reason, case log and training certificates when adding, fluoroscopy training when adding a fluoroscopy privilege, plus privilege, attestation, and release signatures. |
 | Voluntary resignation | Identity, effective date, all privileges or selected ones, an optional reason, the records and follow-up acknowledgment, and a signature. No uploads. |
 | Document update | Identity and the renewed files with new expiration dates. Matching Expirations rows for that email and item are updated. |
@@ -84,7 +90,7 @@ A change of privileges cannot be submitted for a role that has no privilege form
 
 Influenza season is October 1 through March 31, and that season's dose is due by October 31. During the season, the dose date must be on or after October 1 of the season's start year. Before October 1, a date from the previous season is accepted and the Expirations row is due October 31 of the current year. A declination follows a short education statement, three acknowledgments, a reason, and a signature. It lasts for the current season only. The Expirations row is due October 31 of the following year. Anything typed in Questions for Summit is included in the notification email.
 
-Initial appointment requires an IGRA (QuantiFERON/T-SPOT) or TST dated within 12 months, with the test type, date, result, millimeters for a TST, and an upload. A documented prior positive test instead requires the positive-test date, a chest X-ray report and date showing no active TB, treatment history, the annual screening questionnaire, and the three risk questions. Reappointment does not require a repeat test. The applicant completes the Annual TB Screening Questionnaire, checks “I received annual TB education,” and signs and dates it. Any Yes shows “A Yes answer requires a TB test or chest X-ray and clinical evaluation before clearance,” requires that result upload, and sets the Verification Log row `TB screening` to `Review needed`. The Expirations item `Annual TB screening due` is the initial test date plus 12 months, then the questionnaire date plus 12 months. Stephanie should check this against Summit's TB policy and Nevada requirements. The saved PDF still uses the footer `Summit Surgical Center | Confidential — File in Personnel/Credentialing Record | NAC 441A.375 / CDC MMWR 2019`.
+Initial appointment requires an IGRA (QuantiFERON/T-SPOT) or TST dated within 12 months, with the test type, date, result, millimeters for a TST, and an upload. A documented prior positive test instead requires the positive-test date, a chest X-ray report and date showing no active TB, treatment history, the annual screening questionnaire, and the three risk questions. Reappointment does not require a repeat test. The applicant completes the Annual TB Screening Questionnaire, checks “I received annual TB education,” and signs and dates it. Any Yes shows “A Yes answer requires a TB test or chest X-ray and clinical evaluation before clearance,” requires that result upload, and sets the Verification Log row `TB screening` to `Review needed`. The Expirations item `Annual TB screening due` is the initial test date plus 12 months, then the questionnaire date plus 12 months. A chest X-ray for a prior positive test may be of any date. The page notes that it must be provided within 6 months of starting work. After that report, further tests and chest X-rays are not required, and the person completes the annual symptom screening. Initial appointment also requires a health clearance for every role. The tracker Applications column `Annual TB Testing Policy` and the office email record: `Annual TB testing is waived based on the medical director's documented low-risk TB assessment, which must be renewed and kept on file each year.` The annual questionnaire includes the six education topics, the instruction to notify a supervisor before signing if any answer is yes, and the acknowledgment sentence from Summit's Annual TB Education and Acknowledgment form. Stephanie should check this against Summit's TB policy and Nevada requirements. Peer or professional references are stored on the References tab, with one Verification Log row per reference set to `Pending verification`. Reference letters are optional. The saved PDF still uses the footer `Summit Surgical Center | Confidential — File in Personnel/Credentialing Record | NAC 441A.375 / CDC MMWR 2019`.
 
 ## 7. Wording to compare with the paper packet
 

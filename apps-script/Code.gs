@@ -3,8 +3,8 @@
  * Role rules live in Config.gs (same text as config.js).
  * Script Properties: see SETUP.md. Do not put secrets in this file.
  */
-/* exported doGet, doPost, setup, runQueuedChecks, refreshLeieMonthly, rescreenActiveMonthly */
-/* global SUMMIT_CONFIG, requirementsFor, fluSeasonInfo_, fluDateOk_ */
+/* exported doGet, doPost, setup, installTriggers, sendExpirationReminders, runQueuedChecks, refreshLeieMonthly, rescreenActiveMonthly */
+/* global SUMMIT_CONFIG, requirementsFor, fluSeasonInfo_, fluDateOk_, PORTAL_URL, physicianSupervisionPrivileges_ */
 "use strict";
 
 var DEFAULT_MAX_FILE = 4 * 1024 * 1024;
@@ -24,18 +24,27 @@ var APPLICATION_HEADERS = [
   "Malpractice Carrier", "Malpractice Policy Number", "Malpractice Expiration", "Malpractice Limits",
   "Employment Gaps", "Changes Since Last Appointment", "Current Provider Name", "Current Provider Email",
   "Emergency Contact", "Schools", "Privileges Requested", "Other Procedures", "Immunizations",
-  "Documents", "References", "Health Questionnaire", "CAQH Number", "CAQH Re-attestation Date",
+  "Documents", "References", "Annual TB Testing Policy", "Health Questionnaire", "CAQH Number", "CAQH Re-attestation Date",
   "CAQH Signature", "CAQH Signed At", "Privacy Notice Accepted At", "ESIGN Consent Accepted At",
   "Signature Log", "Drive Folder URL", "Notification Email Sent", "Client IP", "Check Payload", "Status"
 ];
 
 var VERIFICATION_HEADERS = [
   "Reference Number", "Applicant Name", "Role", "Check", "Applies", "Date Checked", "Checked By",
-  "Result", "Details", "Source URL", "Notes"
+  "Result", "Details", "Source URL", "Notes", "Report Link"
 ];
+var PSV_FOOTER = "Summit Surgical Center | Confidential - File in Credentialing Record";
+var PSV_CHECKER = "Automated - Summit Credentialing Portal";
 
 var EXPIRATION_HEADERS = [
-  "Reference Number", "Applicant Name", "Email", "Item", "Expiration or Due Date", "Status", "Notes"
+  "Reference Number", "Applicant Name", "Email", "Item", "Expiration or Due Date", "Status", "Notes", "Last Reminder Sent"
+];
+
+var REFERENCE_HEADERS = [
+  "Reference Number", "Applicant Name", "Applicant Email", "Reference",
+  "Full Name", "Title or Credentials", "Specialty", "Organization",
+  "Relationship to Applicant", "Years Known", "Phone", "Email",
+  "Best Time to Contact", "Letter on File"
 ];
 
 var NPDB_HEADERS = [
@@ -49,12 +58,24 @@ var MANUAL_CHECKS = [
   "Malpractice and claims history", "References", "Medical staff committee approval", "Governing Body approval"
 ];
 
-function doGet() {
-  return json_({ status: "ok", service: "Summit Surgical Center credentialing intake" });
+function doGet(e) {
+  var id = e && e.parameter ? String(e.parameter.clientSubmissionId || "").trim() : "";
+  if (!id) return json_({ status: "ok", service: "Summit Surgical Center credentialing intake" });
+  try {
+    var cfg = readConfig_();
+    if (cfg.error) return json_(cfg.error);
+    var prior = findSubmission_(cfg, id);
+    if (prior) return json_(prior);
+    return json_({ status: "pending", message: "No saved application was found for this confirmation." });
+  } catch (err) {
+    console.error(err && err.stack ? err.stack : err);
+    return json_({ status: "error", message: "The confirmation could not be read." });
+  }
 }
 
 function doPost(e) {
   var reference = "";
+  var lock = null;
   try {
     var contents = e && e.postData ? e.postData.contents : "";
     if (!contents) return json_({ status: "error", message: "The submission was empty." });
@@ -65,6 +86,13 @@ function doPost(e) {
     if (cfg.error) return json_(cfg.error);
     var parsed = validateSubmission_(contents, cfg);
     if (parsed.error) return json_(parsed.error);
+    lock = LockService.getScriptLock();
+    try { lock.waitLock(25000); } catch (err) {
+      console.error(err);
+      return json_({ status: "error", message: "The credentialing server is busy. Wait a minute and submit again." });
+    }
+    var prior = findSubmission_(cfg, parsed.value.clientSubmissionId);
+    if (prior) return json_(prior);
     if (!rateOk_(parsed.value.personal.email)) {
       return json_({ status: "error", message: "Too many submissions were received for this email address in the past hour. Wait and try again, or email " + ADMIN_EMAIL + "." });
     }
@@ -85,6 +113,8 @@ function doPost(e) {
     var fallback = { status: "error", message: "The application could not be saved. Email " + ADMIN_EMAIL + " before submitting again." };
     if (reference) fallback.referenceNumber = reference;
     return json_(fallback);
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (releaseErr) { console.error(releaseErr); } }
   }
 }
 
@@ -105,7 +135,7 @@ function setup() {
   props.setProperty("DRIVE_PARENT_FOLDER_ID", folder.getId());
   props.setProperty("TRACKER_SHEET_ID", ss.getId());
   if (!props.getProperty("NOTIFY_EMAIL")) props.setProperty("NOTIFY_EMAIL", ADMIN_EMAIL);
-  installMonthlyTriggers_();
+  installTriggers();
   console.log("DRIVE_PARENT_FOLDER_ID=" + folder.getId());
   console.log("TRACKER_SHEET_ID=" + ss.getId());
   console.log("Folder URL " + folder.getUrl());
@@ -187,10 +217,16 @@ function validateSubmission_(contents, cfg) {
   var fluoro = false;
   if (type.id === "initial" || type.id === "reappointment") fluoro = intersects_(requested, role.fluoroPrivileges);
   if (type.id === "change") fluoro = intersects_(added, role.fluoroPrivileges);
+  var supervision = SUMMIT_CONFIG.physicianSupervision || {};
+  var chosen = type.id === "change" ? added : requested;
   var req = requirementsFor(data.role, type.id, {
     fluoro: fluoro && type.id !== "change",
     addedPrivileges: added,
     addedFluoro: fluoro && type.id === "change",
+    sedation: type.id !== "change" && chosen.indexOf(supervision.sedation) !== -1,
+    addedSedation: type.id === "change" && chosen.indexOf(supervision.sedation) !== -1,
+    fluoroPermit: type.id !== "change" && chosen.indexOf(supervision.fluoro) !== -1,
+    addedFluoroPermit: type.id === "change" && chosen.indexOf(supervision.fluoro) !== -1,
     specimenChanged: !!data.specimenChanged
   });
   if (!req || req.error) return { error: { status: "error", message: req && req.error ? req.error : "This application type does not apply to the selected role." } };
@@ -200,7 +236,7 @@ function validateSubmission_(contents, cfg) {
   var privileges = cleanPrivileges_(data, role, req, errors);
   var documents = cleanDocuments_(data.documents, req, role, cfg, errors, { count: 0, bytes: 0 });
   var immunizations = cleanImmunizations_(data.immunizations, req, personal, type.id, cfg, errors, documents.bag);
-  var references = cleanReferences_(data.references, req, errors);
+  var references = cleanReferences_(data.references, req, cfg, errors, documents.bag);
   var questions = cleanQuestions_(data.questions, req, personal, cfg, errors, documents.bag);
   var signatures = cleanSignatures_(data.signatures, req, personal, cfg, errors, documents.bag);
   var caqh = req.caqh ? cleanCaqh_(data.caqh, personal, cfg, errors, documents.bag) : null;
@@ -463,12 +499,10 @@ function cleanTb_(incoming, personal, applicationType, cfg, errors, bag) {
     cxrDate = "";
     treatment = "";
   }
-  if (applicationType !== "initial" || baseline === "prior") {
-    questions = ynAnswers_(form.questions, incoming.questions, errors);
-    if (incoming.education !== true) errors.push("Confirm that you received annual TB education.");
-    signature = cleanDrawn_(incoming.signature, personal, cfg, "TB screening questionnaire", errors, bag, false);
-    if (!isoDateOk_(formDate) || formDate > cfg.today) errors.push("Sign and date the TB screening questionnaire.");
-  }
+  questions = ynAnswers_(form.questions, incoming.questions, errors);
+  if (incoming.education !== true) errors.push("Confirm that you received annual TB education.");
+  signature = cleanDrawn_(incoming.signature, personal, cfg, "TB screening questionnaire", errors, bag, false);
+  if (!isoDateOk_(formDate) || formDate > cfg.today) errors.push("Sign and date the TB screening questionnaire.");
   var anyYes = questions.anyYes || risks.anyYes;
   if (anyYes && !reviewFiles.length) errors.push(form.yesNotice);
   return {
@@ -490,7 +524,7 @@ function cleanFluDecline_(incoming, errors) {
   return { reason: reason, reasonText: reasonText, questionsForSummit: clip_(incoming.questionsForSummit, 2000), educated: incoming.educated === true, questionsAnswered: incoming.questionsAnswered === true, maskAcknowledged: incoming.maskAcknowledged === true };
 }
 
-function cleanReferences_(raw, req, errors) {
+function cleanReferences_(raw, req, cfg, errors, bag) {
   if (!req.references) return [];
   if (!Array.isArray(raw) || raw.length !== req.references) {
     errors.push("Provide " + req.references + " reference contacts.");
@@ -498,16 +532,24 @@ function cleanReferences_(raw, req, errors) {
   }
   return raw.map(function (item, index) {
     var ref = item || {};
-    var out = {
-      name: clip_(ref.name, 80), credentials: clip_(ref.credentials, 80), organization: clip_(ref.organization, 160),
-      phone: clip_(ref.phone, 30), email: clip_(ref.email, 120).toLowerCase(), relationship: clip_(ref.relationship, 160),
-      yearsKnown: clip_(ref.yearsKnown, 4)
-    };
     var n = index + 1;
-    requireText_(out.name, "Enter reference " + n + ".", errors);
+    var letters = cleanFiles_(ref.letter ? [ref.letter] : [], {}, "Reference letter " + n, cfg, errors, bag);
+    if (letters.length > 1) errors.push("Reference " + n + " can include only one letter.");
+    var out = {
+      name: clip_(ref.name, 120), credentials: clip_(ref.credentials, 80), specialty: clip_(ref.specialty, 120),
+      organization: clip_(ref.organization, 160), relationship: clip_(ref.relationship, 160),
+      yearsKnown: clip_(ref.yearsKnown, 120), phone: clip_(ref.phone, 30),
+      email: clip_(ref.email, 120).toLowerCase(), bestTime: clip_(ref.bestTime, 120),
+      letter: letters[0] || null
+    };
+    requireText_(out.name, "Enter the full name for reference " + n + ".", errors);
+    requireText_(out.credentials, "Enter the title or credentials for reference " + n + ".", errors);
+    if (req.referenceSpecialty) requireText_(out.specialty, "Enter the specialty for reference " + n + ".", errors);
+    requireText_(out.organization, "Enter the organization for reference " + n + ".", errors);
+    requireText_(out.relationship, "Enter the relationship to the applicant for reference " + n + ".", errors);
+    requireText_(out.yearsKnown, "Enter the years known, or the dates worked together, for reference " + n + ".", errors);
     if (digits_(out.phone).length < 10) errors.push("Enter a phone number for reference " + n + ".");
     if (!emailOk_(out.email)) errors.push("Enter an email for reference " + n + ".");
-    requireText_(out.relationship, "Enter how you know reference " + n + ".", errors);
     return out;
   });
 }
@@ -626,6 +668,7 @@ function persist_(value, cfg) {
     try { folder.setShareableByEditors(false); } catch (err) { console.error(err); }
     saveAllFiles_(folder, value);
     saveTbPdf_(folder, value);
+    savePrivilegePdf_(folder, value);
   } catch (err) {
     try { folder.setTrashed(true); } catch (trashErr) { console.error(trashErr); }
     throw err;
@@ -644,7 +687,16 @@ function persist_(value, cfg) {
     throw sheetErr;
   }
   var emailSent = false;
-  try { sendNotice_(cfg, value, folder.getUrl(), receivedDisplay); emailSent = true; } catch (err) { console.error(err); }
+  var emailNote = "No";
+  try {
+    sendNotice_(cfg, value, folder.getUrl(), receivedDisplay);
+    emailSent = true;
+    emailNote = "Yes " + Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd HH:mm:ss z");
+  } catch (err) {
+    console.error(err);
+    emailNote = "Failed: " + clip_(err && err.message ? err.message : String(err), 240);
+  }
+  try { setEmailNote_(cfg, value.reference, emailNote); } catch (err) { console.error(err); }
   try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
   return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
 }
@@ -656,6 +708,9 @@ function saveAllFiles_(folder, value) {
     if (imm.signature && imm.signature.drawing) imm.signature.drawingLink = saveFiles_(folder, "signature-" + imm.id, [imm.signature.drawing])[0] || "";
   });
   value.questions.forEach(function (question) { question.links = saveFiles_(folder, question.id, question.files); });
+  value.references.forEach(function (ref, index) {
+    if (ref.letter) ref.letterLink = saveFiles_(folder, "reference-" + (index + 1) + "-letter", [ref.letter])[0] || "";
+  });
   if (value.caqh && value.caqh.file) value.caqh.link = saveFiles_(folder, "caqh", [value.caqh.file])[0] || "";
   Object.keys(value.signatures).forEach(function (id) {
     var signature = value.signatures[id];
@@ -672,6 +727,14 @@ function saveTbPdf_(folder, value) {
   if (!tb) return;
   var form = SUMMIT_CONFIG.tbForm;
   var lines = [tb.choice === "test" ? "Tuberculosis test" : form.title, ""];
+  lines.push(form.citation);
+  lines.push("");
+  lines.push("Education topics reviewed");
+  form.topics.forEach(function (row) { lines.push(row.topic); lines.push(row.points); });
+  lines.push("");
+  lines.push(form.instruction);
+  lines.push(form.acknowledgment);
+  if (value.applicationType !== "initial") lines.push(form.waiver);
   if (tb.choice === "test") {
     lines.push("Test type: " + (tb.testType === "tst" ? "TST" : "IGRA (QuantiFERON/T-SPOT)"));
     lines.push("Date: " + (tb.date || ""));
@@ -780,18 +843,59 @@ function saveFiles_(folder, id, files) {
 
 function writeTracker_(cfg, value, receivedIso, receivedDisplay, folderUrl) {
   var ss = SpreadsheetApp.openById(cfg.sheetId);
-  var lock = LockService.getScriptLock();
-  try { lock.waitLock(20000); } catch (err) { console.error(err); fail_("The credentialing server is busy. Wait a minute and submit again."); }
-  try {
-    writeRows_(ensureSheet_(ss, "Applications", APPLICATION_HEADERS), APPLICATION_HEADERS, [applicationRow_(value, receivedIso, receivedDisplay, folderUrl)]);
-    if (value.applicationType === "initial" || value.applicationType === "reappointment") {
-      writeRows_(ensureSheet_(ss, "Verification Log", VERIFICATION_HEADERS), VERIFICATION_HEADERS, manualRows_(value));
-    }
-    var expirationSheet = ensureSheet_(ss, "Expirations", EXPIRATION_HEADERS);
-    if (value.applicationType === "document_update") updateExpirations_(expirationSheet, value);
-    else writeRows_(expirationSheet, EXPIRATION_HEADERS, expirationRows_(value));
-    writeRows_(ensureSheet_(ss, "NPDB Query Prep", NPDB_HEADERS), NPDB_HEADERS, [npdbRow_(value, receivedDisplay)]);
-  } finally { lock.releaseLock(); }
+  writeRows_(ensureSheet_(ss, "Applications", APPLICATION_HEADERS), APPLICATION_HEADERS, [applicationRow_(value, receivedIso, receivedDisplay, folderUrl)]);
+  if (value.applicationType === "initial" || value.applicationType === "reappointment") {
+    writeRows_(ensureSheet_(ss, "Verification Log", VERIFICATION_HEADERS), VERIFICATION_HEADERS, manualRows_(value));
+  }
+  var expirationSheet = ensureSheet_(ss, "Expirations", EXPIRATION_HEADERS);
+  if (value.applicationType === "document_update") updateExpirations_(expirationSheet, value);
+  else writeRows_(expirationSheet, EXPIRATION_HEADERS, expirationRows_(value));
+  writeRows_(ensureSheet_(ss, "NPDB Query Prep", NPDB_HEADERS), NPDB_HEADERS, [npdbRow_(value, receivedDisplay)]);
+  if (value.references.length) writeRows_(ensureSheet_(ss, "References", REFERENCE_HEADERS), REFERENCE_HEADERS, referenceRows_(value));
+}
+
+function findSubmission_(cfg, clientId) {
+  var id = String(clientId || "").trim();
+  if (!id || !cfg || !cfg.sheetId) return null;
+  var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Applications");
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  var width = sheet.getLastColumn();
+  var headers = sheet.getRange(1, 1, 1, width).getValues()[0];
+  var idCol = headers.indexOf("Client Submission Id");
+  var refCol = headers.indexOf("Reference Number");
+  if (idCol < 0 || refCol < 0) return null;
+  var typeCol = headers.indexOf("Application Type");
+  var isoCol = headers.indexOf("Submitted At ISO");
+  var emailCol = headers.indexOf("Notification Email Sent");
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues();
+  for (var i = values.length - 1; i >= 0; i--) {
+    if (String(values[i][idCol]) !== id) continue;
+    var emailNote = emailCol >= 0 ? String(values[i][emailCol] || "") : "";
+    return {
+      status: "received",
+      referenceNumber: String(values[i][refCol]),
+      receivedAt: isoCol >= 0 ? String(values[i][isoCol] || "") : "",
+      emailSent: emailNote.indexOf("Yes") === 0,
+      applicationType: typeCol >= 0 ? String(values[i][typeCol] || "") : ""
+    };
+  }
+  return null;
+}
+
+function setEmailNote_(cfg, reference, note) {
+  var sheet = SpreadsheetApp.openById(cfg.sheetId).getSheetByName("Applications");
+  if (!sheet || sheet.getLastRow() < 2) return;
+  var width = sheet.getLastColumn();
+  var headers = sheet.getRange(1, 1, 1, width).getValues()[0];
+  var refCol = headers.indexOf("Reference Number");
+  var emailCol = headers.indexOf("Notification Email Sent");
+  if (refCol < 0 || emailCol < 0) return;
+  var refs = sheet.getRange(2, refCol + 1, sheet.getLastRow() - 1, 1).getValues();
+  for (var i = refs.length - 1; i >= 0; i--) {
+    if (String(refs[i][0]) !== reference) continue;
+    sheet.getRange(i + 2, emailCol + 1).setValue(note);
+    return;
+  }
 }
 
 function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
@@ -840,7 +944,10 @@ function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
     return imm.label + " | " + imm.choice + (imm.date ? " | " + imm.date : "") + extra;
   }).join("\n");
   row.Documents = value.documents.map(function (doc) { return doc.label + (doc.expires ? " expires " + doc.expires : "") + (doc.held === "no" ? " | not held" : ""); }).join("\n");
-  row.References = value.references.map(function (ref) { return ref.name + ", " + ref.email; }).join("\n");
+  row.References = value.references.map(function (ref) {
+    return [ref.name, ref.credentials, ref.specialty, ref.organization, ref.relationship, ref.yearsKnown, ref.phone, ref.email, ref.bestTime].filter(Boolean).join(" | ");
+  }).join("\n");
+  row["Annual TB Testing Policy"] = value.immunizations.some(function (imm) { return imm.id === "tb"; }) ? SUMMIT_CONFIG.tbForm.waiver : "";
   row["Health Questionnaire"] = value.questions.map(function (q) { return q.answer + " — " + q.text + (q.explanation ? " " + q.explanation : ""); }).join("\n");
   row["CAQH Number"] = value.caqh ? value.caqh.number : "";
   row["CAQH Re-attestation Date"] = value.caqh ? value.caqh.attestDate : "";
@@ -873,7 +980,36 @@ function manualRows_(value) {
       "Details": SUMMIT_CONFIG.tbForm.yesNotice, "Source URL": "", "Notes": "Review needed"
     });
   });
+  if (value.applicationType === "initial") {
+    rows.push({
+      "Reference Number": value.reference, "Applicant Name": name, "Role": value.roleLabel, "Check": "Health clearance",
+      "Applies": "Yes", "Date Checked": "", "Checked By": "", "Result": "Pending verification",
+      "Details": "Physical examination or health care provider certification.", "Source URL": "", "Notes": "Pending verification"
+    });
+  }
+  value.references.forEach(function (ref, index) {
+    rows.push({
+      "Reference Number": value.reference, "Applicant Name": name, "Role": value.roleLabel,
+      "Check": "Reference " + (index + 1) + ": " + ref.name,
+      "Applies": "Yes", "Date Checked": "", "Checked By": "", "Result": "Pending verification",
+      "Details": [ref.credentials, ref.specialty, ref.organization, ref.phone, ref.email].filter(Boolean).join("; "),
+      "Source URL": "", "Notes": "Pending verification"
+    });
+  });
   return rows;
+}
+
+function referenceRows_(value) {
+  var name = value.personal.lastName + ", " + value.personal.firstName;
+  return value.references.map(function (ref, index) {
+    return {
+      "Reference Number": value.reference, "Applicant Name": name, "Applicant Email": value.personal.email,
+      "Reference": String(index + 1), "Full Name": ref.name, "Title or Credentials": ref.credentials,
+      "Specialty": ref.specialty, "Organization": ref.organization, "Relationship to Applicant": ref.relationship,
+      "Years Known": ref.yearsKnown, "Phone": ref.phone, "Email": ref.email,
+      "Best Time to Contact": ref.bestTime, "Letter on File": ref.letter ? "Yes" : "No"
+    };
+  });
 }
 
 function expirationRows_(value) {
@@ -916,10 +1052,12 @@ function updateExpirations_(sheet, value) {
       if (dateCol >= 0) sheet.getRange(found + 1, dateCol + 1).setValue(asDate_(doc.expires));
       if (statusCol >= 0) sheet.getRange(found + 1, statusCol + 1).setValue("Renewed");
       if (notesCol >= 0) sheet.getRange(found + 1, notesCol + 1).setValue("Updated by " + value.reference);
+      var reminderCol = header.indexOf("Last Reminder Sent");
+      if (reminderCol >= 0) sheet.getRange(found + 1, reminderCol + 1).setValue("");
     } else {
       writeRows_(sheet, EXPIRATION_HEADERS, [{
         "Reference Number": value.reference, "Applicant Name": value.personal.lastName + ", " + value.personal.firstName,
-        "Email": value.personal.email, "Item": doc.label, "Expiration or Due Date": asDate_(doc.expires), "Status": "Renewed", "Notes": "New from " + value.reference
+        "Email": value.personal.email, "Item": doc.label, "Expiration or Due Date": asDate_(doc.expires), "Status": "Renewed", "Notes": "New from " + value.reference, "Last Reminder Sent": ""
       }]);
     }
   });
@@ -970,6 +1108,7 @@ function sendNotice_(cfg, value, folderUrl, receivedDisplay) {
   });
   value.immunizations.forEach(function (imm) {
     if (imm.id === "tb" && imm.reviewNeeded) lines.push("", "Review needed: " + SUMMIT_CONFIG.tbForm.yesNotice);
+    if (imm.id === "tb") lines.push("", SUMMIT_CONFIG.tbForm.waiver);
   });
   MailApp.sendEmail({ to: cfg.notify, subject: oneLine_(value.reference + " " + value.typeLabel + " — " + value.personal.lastName), body: lines.join("\n"), replyTo: value.personal.email });
 }
@@ -1031,30 +1170,40 @@ function runChecksForReference_(reference, only) {
   var payloadCol = header.indexOf("Check Payload");
   var nameCol = header.indexOf("Applicant Name");
   if (nameCol < 0) nameCol = header.indexOf("Last Name");
+  var folderCol = header.indexOf("Drive Folder URL");
   var payload = null;
   var applicantName = "";
   var role = "";
+  var folderUrl = "";
   for (var i = 1; i < values.length; i++) {
     if (String(values[i][refCol]) !== reference) continue;
     payload = JSON.parse(values[i][payloadCol] || "{}");
     applicantName = payload.lastName + ", " + payload.firstName;
     role = payload.roleLabel;
+    if (folderCol >= 0) folderUrl = String(values[i][folderCol] || "");
   }
   if (!payload) return;
-  var csv = fetchLeie_(false);
+  var csv = (!only || only.indexOf("OIG LEIE") !== -1) ? fetchLeie_(false) : { text: "", fetchedAt: "" };
+  var checkedAt = Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd HH:mm:ss z");
   var rows = [];
   function push(check, interpreted) {
     if (only && only.indexOf(check) === -1) return;
     rows.push({
       "Reference Number": reference, "Applicant Name": applicantName, "Role": role, "Check": check, "Applies": "Yes",
-      "Date Checked": Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd HH:mm:ss z"), "Checked By": "Automated",
-      "Result": interpreted.result, "Details": interpreted.details, "Source URL": interpreted.sourceUrl, "Notes": ""
+      "Date Checked": checkedAt, "Checked By": PSV_CHECKER,
+      "Result": interpreted.result, "Details": stripSecrets_(interpreted.details, cfg.samKey),
+      "Source URL": stripSecrets_(interpreted.sourceUrl, cfg.samKey), "Notes": "", "Report Link": ""
     });
   }
-  if (!only || only.indexOf("NPI") !== -1) push("NPI", payload.npi ? fetchNpi_(payload) : { result: "Manual check needed", details: "No NPI on the application.", sourceUrl: NPI_API });
-  if (!only || only.indexOf("OIG LEIE") !== -1) push("OIG LEIE", csv.error ? csv : matchLeie_(payload, csv.text, csv.fetchedAt));
-  if (!only || only.indexOf("SAM") !== -1) push("SAM", fetchSam_(payload, cfg.samKey));
-  push("NPDB", { result: "Manual check needed", details: "Use the NPDB Query Prep row. NPDB is not called by this application.", sourceUrl: "https://www.npdb.hrsa.gov/" });
+  if (!only || only.indexOf("NPI") !== -1) push("NPI registry", payload.npi ? fetchNpi_(payload) : { result: "Manual check needed", details: "No NPI on the application.", sourceUrl: NPI_API });
+  if (!only || only.indexOf("OIG LEIE") !== -1) push("OIG exclusion list", csv.error ? csv : matchLeie_(payload, csv.text, csv.fetchedAt));
+  if (!only || only.indexOf("SAM") !== -1) push("SAM.gov exclusions", fetchSam_(payload, cfg.samKey));
+  if (!only) push("NPDB", { result: "Manual check needed", details: "Manual query required, not automated. Use the NPDB Query Prep row. This application does not call NPDB.", sourceUrl: "https://www.npdb.hrsa.gov/" });
+  var reportLink = savePsvPdf_(reference, payload, rows, folderUrl, !!only);
+  rows.forEach(function (row) {
+    row["Report Link"] = reportLink;
+    if (!reportLink) row.Notes = "Primary source verification PDF was not saved.";
+  });
   if (rows.length) writeRows_(ensureSheet_(ss, "Verification Log", VERIFICATION_HEADERS), VERIFICATION_HEADERS, rows);
 }
 
@@ -1081,7 +1230,8 @@ function interpretNpi_(payload, body, url) {
   var taxonomy = "";
   (record.taxonomies || []).forEach(function (item) { if (!taxonomy || item.primary) taxonomy = item.desc || taxonomy; });
   var nv = (record.addresses || []).some(function (address) { return String(address.state || "").toUpperCase() === "NV"; });
-  var details = "NPPES status " + (basic.status || "unknown") + ". Taxonomy: " + (taxonomy || "not listed") + ". Nevada practice location: " + (nv ? "yes" : "no") + ".";
+  var credential = basic.credential || "not listed";
+  var details = "Registry name: " + (first + " " + last).trim() + ". Credential: " + credential + ". Taxonomy: " + (taxonomy || "not listed") + ". Status: " + (basic.status || "unknown") + ". Enumeration date: " + (basic.enumeration_date || "not listed") + ". Nevada practice location: " + (nv ? "yes" : "no") + ".";
   if (norm_(first) !== norm_(payload.firstName) || norm_(last) !== norm_(payload.lastName)) return { result: "Discrepancy", details: "NPPES name " + first + " " + last + " does not match the application. " + details, sourceUrl: url };
   if (String(basic.status || "") !== "A") return { result: "Discrepancy", details: details, sourceUrl: url };
   if (!nv) return { result: "Discrepancy", details: details, sourceUrl: url };
@@ -1130,27 +1280,85 @@ function matchLeie_(payload, csv, fetchedAt) {
     hits++;
   }
   var when = fetchedAt || "unknown date";
-  if (hits) return { result: "Possible match, review", details: hits + " LEIE row(s) matched the name" + (payload.npi ? " and did not conflict with the NPI" : "") + ". File date " + when + ".", sourceUrl: LEIE_URL };
-  return { result: "No match", details: "No LEIE row matched last name plus first name. File date " + when + ".", sourceUrl: LEIE_URL };
+  if (hits) return { result: "Possible match, review", details: "Matched fields: last name, first name" + (payload.npi ? ", NPI" : "") + ". LEIE file date " + when + ". " + hits + " row(s).", sourceUrl: LEIE_URL };
+  return { result: "No match", details: "no match on last name, first name, NPI. LEIE file date " + when + ".", sourceUrl: LEIE_URL };
 }
 
 function fetchSam_(payload, apiKey) {
   var source = SAM_URL + "?classification=Individual&exclusionName=" + encodeURIComponent(payload.firstName + " " + payload.lastName);
-  if (!apiKey) return { result: "Manual check needed", details: "SAM_API_KEY is not set.", sourceUrl: SAM_URL };
+  if (!apiKey) return { result: "Manual check needed", details: "Query terms: classification=Individual; exclusionName=" + payload.firstName + " " + payload.lastName + ". Records returned: not queried. The exclusions key is not configured.", sourceUrl: SAM_URL };
   try {
     var response = UrlFetchApp.fetch(source + "&api_key=" + encodeURIComponent(apiKey), { muteHttpExceptions: true });
     if (response.getResponseCode() !== 200) return { result: "Error", details: "SAM returned " + response.getResponseCode(), sourceUrl: source };
-    return interpretSam_(JSON.parse(response.getContentText()), source);
+    return interpretSam_(JSON.parse(response.getContentText()), source, payload);
   } catch (err) {
     console.error(err);
     return { result: "Error", details: "SAM could not be reached.", sourceUrl: source };
   }
 }
 
-function interpretSam_(body, sourceUrl) {
+function interpretSam_(body, sourceUrl, payload) {
   var total = body && (body.totalRecords || (body.results && body.results.length) || 0);
-  if (!total) return { result: "No match", details: "SAM exclusions returned no active record for this name.", sourceUrl: sourceUrl };
-  return { result: "Possible match, review", details: total + " SAM exclusion record(s) were returned for this name.", sourceUrl: sourceUrl };
+  var who = payload ? (payload.firstName + " " + payload.lastName) : "";
+  var details = "Query terms: classification=Individual; exclusionName=" + who + ". Records returned: " + total + ".";
+  if (!total) return { result: "No match", details: details, sourceUrl: sourceUrl };
+  return { result: "Possible match, review", details: details, sourceUrl: sourceUrl };
+}
+
+function stripSecrets_(text, apiKey) {
+  var out = String(text || "").replace(/([?&])api_key=[^&\s]*/gi, "$1");
+  if (apiKey && String(apiKey).length > 4) out = out.split(String(apiKey)).join("");
+  return out;
+}
+
+function buildPsvLines_(reference, payload, rows, rescreen) {
+  var lines = [rescreen ? "Primary Source Verification Rescreen" : "Primary Source Verification", ""];
+  lines.push("Applicant: " + (payload.lastName || "") + ", " + (payload.firstName || ""));
+  lines.push("Role: " + (payload.roleLabel || ""));
+  lines.push("NPI: " + (payload.npi || ""));
+  lines.push("Reference: " + reference);
+  lines.push("");
+  (rows || []).forEach(function (row) {
+    lines.push(row.Check);
+    lines.push("Date and time checked: " + row["Date Checked"]);
+    lines.push("Checked by: " + PSV_CHECKER);
+    lines.push("Result: " + (row.Check === "NPDB" ? "Manual query required, not automated" : row.Result));
+    lines.push("Details: " + stripSecrets_(row.Details));
+    lines.push("Source URL: " + stripSecrets_(row["Source URL"]));
+    lines.push("");
+  });
+  return lines;
+}
+
+function savePsvPdf_(reference, payload, rows, folderUrl, rescreen) {
+  try {
+    var folder = applicantFolder_(folderUrl, reference);
+    if (!folder) return "";
+    var day = Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd");
+    var title = reference + " - Primary Source Verification" + (rescreen ? " Rescreen" : "") + " - " + day + ".pdf";
+    var blob = Utilities.newBlob(simplePdf_(buildPsvLines_(reference, payload, rows, rescreen), PSV_FOOTER), "application/pdf", safeName_(title));
+    var created = folder.createFile(blob);
+    lockDown_(created);
+    return created.getUrl();
+  } catch (err) {
+    console.error(err && err.stack ? err.stack : err);
+    return "";
+  }
+}
+
+function applicantFolder_(folderUrl, reference) {
+  var match = String(folderUrl || "").match(/folders\/([a-zA-Z0-9_-]+)/);
+  if (match) {
+    try { return DriveApp.getFolderById(match[1]); } catch (err) { console.error(err); }
+  }
+  var parentId = PropertiesService.getScriptProperties().getProperty("DRIVE_PARENT_FOLDER_ID");
+  if (!parentId || !reference) return null;
+  var folders = DriveApp.getFolderById(parentId).getFolders();
+  while (folders.hasNext()) {
+    var folder = folders.next();
+    if (folder.getName().indexOf(reference) === 0) return folder;
+  }
+  return null;
 }
 
 function buildTracker_(ss) {
@@ -1162,7 +1370,8 @@ function buildTracker_(ss) {
   writeHeaders_(expirations, EXPIRATION_HEADERS);
   writeHeaders_(ss.insertSheet("NPDB Query Prep"), NPDB_HEADERS);
   dropdown_(ss.getSheetByName("Applications"), "Status", ["Received", "In review", "Active", "Inactive", "Denied"]);
-  dropdown_(ss.getSheetByName("Verification Log"), "Result", ["Verified", "Discrepancy", "Possible match, review", "No match", "Error", "Manual check needed", "Review needed"]);
+  dropdown_(ss.getSheetByName("Verification Log"), "Result", ["Verified", "Discrepancy", "Possible match, review", "No match", "Error", "Manual check needed", "Review needed", "Pending verification"]);
+  writeHeaders_(ss.insertSheet("References"), REFERENCE_HEADERS);
   dropdown_(expirations, "Status", ["On file", "Renewed", "Expired", "Due"]);
   colorExpirations_(expirations);
 }
@@ -1190,11 +1399,182 @@ function dropdown_(sheet, header, values) {
   sheet.getRange(2, col + 1, 499, 1).setDataValidation(rule);
 }
 
-function installMonthlyTriggers_() {
+function weekOfMonday_(todayIso) {
+  var parts = String(todayIso || "").split("-");
+  if (parts.length !== 3) return todayIso;
+  var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  var day = date.getUTCDay();
+  var delta = day === 0 ? -6 : 1 - day;
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.toISOString().slice(0, 10);
+}
+
+function daysUntil_(dueIso, todayIso) {
+  if (!isoDateOk_(dueIso) || !isoDateOk_(todayIso)) return null;
+  var due = Date.parse(dueIso + "T00:00:00Z");
+  var today = Date.parse(todayIso + "T00:00:00Z");
+  return Math.round((due - today) / 86400000);
+}
+
+function reminderMilestone_(days) {
+  if (days === null || days === undefined || days > 90) return "";
+  if (days <= 0) return "expired";
+  if (days <= 30) return "30";
+  if (days <= 60) return "60";
+  return "90";
+}
+
+function digestGroup_(days) {
+  if (days === null || days === undefined || days > 90) return "";
+  if (days <= 0) return "Expired";
+  if (days <= 30) return "30 days or less";
+  if (days <= 60) return "31 to 60 days";
+  return "61 to 90 days";
+}
+
+function reminderAlreadySent_(last, milestone) {
+  var text = String(last || "").trim();
+  return text === milestone || text.indexOf(milestone + " ") === 0;
+}
+
+function portalUpdateUrl_(reference) {
+  var base = String(PORTAL_URL || "").replace(/\/$/, "");
+  var url = base + "/?applicationType=document_update";
+  var ref = String(reference || "");
+  if (/^[A-Za-z]{2,4}-\d{8}-[A-Za-z0-9]+$/.test(ref)) url += "&reference=" + encodeURIComponent(ref);
+  return url;
+}
+
+function providerReminderBody_(item, due, expired, url) {
+  return [
+    "Hello,",
+    "",
+    "Your " + item + " " + (expired ? "expired on" : "expires on") + " " + due + ".",
+    "",
+    "Please upload your renewed document through the Summit Surgical Center credentialing portal.",
+    url,
+    "",
+    "If you have a question, email admin@summitsurgicalnv.com.",
+    "",
+    "Summit Surgical Center Credentialing"
+  ].join("\n");
+}
+
+function isoFromCell_(value) {
+  if (Object.prototype.toString.call(value) === "[object Date]" && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, ZONE, "yyyy-MM-dd");
+  }
+  var text = String(value || "").slice(0, 10);
+  return isoDateOk_(text) ? text : "";
+}
+
+function sendExpirationReminders() {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (err) { console.error(err); return; }
+  try { sendExpirationRemindersLocked_(); } finally { try { lock.releaseLock(); } catch (releaseErr) { console.error(releaseErr); } }
+}
+
+function sendExpirationRemindersLocked_() {
+  var cfg = readConfig_();
+  if (cfg.error) { console.error(cfg.error.message); return; }
+  var dry = String(PropertiesService.getScriptProperties().getProperty("DRY_RUN") || "").trim() === "true";
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var applications = ss.getSheetByName("Applications");
+  var expirations = ensureSheet_(ss, "Expirations", EXPIRATION_HEADERS);
+  var people = applicationIndex_(applications);
+  var today = cfg.today;
+  var tracker = "https://docs.google.com/spreadsheets/d/" + cfg.sheetId;
+  var groups = { "Expired": [], "30 days or less": [], "31 to 60 days": [], "61 to 90 days": [] };
+  var reminders = [];
+  var width = Math.max(expirations.getLastColumn(), EXPIRATION_HEADERS.length);
+  var values = expirations.getLastRow() ? expirations.getRange(1, 1, expirations.getLastRow(), width).getValues() : [EXPIRATION_HEADERS];
+  var header = values[0];
+  var col = {};
+  header.forEach(function (name, index) { if (name) col[String(name)] = index; });
+  for (var i = 1; i < values.length; i++) {
+    var status = String(values[i][col.Status] || "");
+    if (status === "Renewed" || status === "Inactive") continue;
+    var reference = String(values[i][col["Reference Number"]] || "");
+    var email = String(values[i][col.Email] || "").trim();
+    var referenced = people.byReference[reference] || {};
+    var latest = email ? (people.byEmail[email.toLowerCase()] || {}) : {};
+    if (referenced.resigned || latest.resigned || referenced.inactive || latest.inactive) continue;
+    var due = isoFromCell_(values[i][col["Expiration or Due Date"]]);
+    var days = daysUntil_(due, today);
+    var group = digestGroup_(days);
+    if (!group) continue;
+    var item = String(values[i][col.Item] || "");
+    var name = String(values[i][col["Applicant Name"]] || referenced.name || latest.name || "");
+    var role = referenced.role || latest.role || "Role not on file";
+    var daysText = days < 0 ? (Math.abs(days) + " days past the due date") : (days + " days left");
+    groups[group].push(name + ", " + role + ", " + item + ", " + due + ", " + daysText + ", " + tracker);
+    var milestone = reminderMilestone_(days);
+    var last = col["Last Reminder Sent"] >= 0 ? values[i][col["Last Reminder Sent"]] : "";
+    if (milestone && emailOk_(email) && !reminderAlreadySent_(last, milestone)) {
+      reminders.push({ row: i + 1, email: email, item: item, due: due, expired: days <= 0, milestone: milestone, reference: reference });
+    }
+  }
+  var week = weekOfMonday_(today);
+  var subject = "Summit credentialing expirations - week of " + week;
+  var lines = ["Summit credentialing expirations for the week of " + week + ".", ""];
+  var any = false;
+  ["Expired", "30 days or less", "31 to 60 days", "61 to 90 days"].forEach(function (title) {
+    lines.push(title);
+    if (!groups[title].length) lines.push("None");
+    else { any = true; groups[title].forEach(function (line) { lines.push(line); }); }
+    lines.push("");
+  });
+  if (!any) lines = ["No items expiring in the next 90 days", "", "Tracker: " + tracker];
+  else lines.push("Tracker: " + tracker);
+  var adminBody = lines.join("\n");
+  if (dry) console.log("DRY_RUN admin " + subject + "\n" + adminBody);
+  else MailApp.sendEmail({ to: cfg.notify, subject: subject, body: adminBody, name: "Summit Surgical Center Credentialing", replyTo: cfg.notify });
+  reminders.forEach(function (item) {
+    var body = providerReminderBody_(item.item, item.due, item.expired, portalUpdateUrl_(item.reference));
+    var providerSubject = "Summit Surgical Center credentialing document reminder";
+    if (dry) {
+      console.log("DRY_RUN provider " + item.email + " " + item.milestone + "\n" + body);
+      return;
+    }
+    MailApp.sendEmail({ to: item.email, subject: providerSubject, body: body, name: "Summit Surgical Center Credentialing", replyTo: cfg.notify });
+    if (col["Last Reminder Sent"] >= 0) expirations.getRange(item.row, col["Last Reminder Sent"] + 1).setValue(item.milestone + " " + today);
+  });
+}
+
+function applicationIndex_(sheet) {
+  var byReference = {};
+  var byEmail = {};
+  if (!sheet || sheet.getLastRow() < 2) return { byReference: byReference, byEmail: byEmail };
+  var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
+  var header = values[0];
+  var refCol = header.indexOf("Reference Number");
+  var emailCol = header.indexOf("Email");
+  var roleCol = header.indexOf("Role");
+  var typeCol = header.indexOf("Application Type");
+  var statusCol = header.indexOf("Status");
+  var nameCol = header.indexOf("Applicant Name");
+  for (var i = 1; i < values.length; i++) {
+    var type = String(typeCol >= 0 ? values[i][typeCol] : "");
+    var status = String(statusCol >= 0 ? values[i][statusCol] : "");
+    var record = {
+      role: roleCol >= 0 ? String(values[i][roleCol] || "") : "",
+      name: nameCol >= 0 ? String(values[i][nameCol] || "") : "",
+      resigned: /resignation/i.test(type),
+      inactive: status === "Inactive"
+    };
+    if (refCol >= 0) byReference[String(values[i][refCol] || "")] = record;
+    var emailKey = emailCol >= 0 ? String(values[i][emailCol] || "").trim().toLowerCase() : "";
+    if (emailKey) byEmail[emailKey] = record;
+  }
+  return { byReference: byReference, byEmail: byEmail };
+}
+
+function installTriggers() {
   var have = {};
   ScriptApp.getProjectTriggers().forEach(function (trigger) { have[trigger.getHandlerFunction()] = true; });
   if (!have.refreshLeieMonthly) ScriptApp.newTrigger("refreshLeieMonthly").timeBased().onMonthDay(2).atHour(5).create();
   if (!have.rescreenActiveMonthly) ScriptApp.newTrigger("rescreenActiveMonthly").timeBased().onMonthDay(2).atHour(6).create();
+  if (!have.sendExpirationReminders) ScriptApp.newTrigger("sendExpirationReminders").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
 }
 
 function writeHeaders_(sheet, headers) {
@@ -1259,10 +1639,42 @@ function signatureLog_(value) {
 }
 
 function privilegeText_(value) {
+  var role = SUMMIT_CONFIG.roles[value.role];
   if (value.privilegeActions && value.privilegeActions.length) {
     return value.privilegeActions.filter(function (item) { return item.action !== "none"; }).map(function (item) { return item.action + ": " + item.name; }).join("\n");
   }
+  if (role && role.privileges && role.privileges.length) {
+    return role.privileges.map(function (name) {
+      return (value.privileges.indexOf(name) !== -1 ? "Requested" : "Not requested") + ": " + name;
+    }).join("\n");
+  }
   return (value.privileges || []).join("\n");
+}
+
+function savePrivilegePdf_(folder, value) {
+  var role = SUMMIT_CONFIG.roles[value.role];
+  if (!role || !role.privileges || !role.privileges.length || (value.applicationType !== "initial" && value.applicationType !== "reappointment" && value.applicationType !== "change")) return;
+  var section = (SUMMIT_CONFIG.physicianSupervision || {}).section;
+  var supervision = {};
+  physicianSupervisionPrivileges_().forEach(function (name) { supervision[name] = true; });
+  var lines = ["Delineation of privileges", value.personal.lastName + ", " + value.personal.firstName, value.roleLabel, value.reference, ""];
+  var headed = false;
+  var requested = {};
+  (value.privileges || []).forEach(function (name) { requested[name] = true; });
+  var actions = {};
+  (value.privilegeActions || []).forEach(function (item) { if (item && item.name) actions[item.name] = item.action; });
+  role.privileges.forEach(function (name) {
+    if (!headed && supervision[name]) { lines.push(section); headed = true; }
+    var state = actions[name] ? actions[name] : (requested[name] ? "Requested" : "Not requested");
+    lines.push(state + ": " + name);
+  });
+  lines.push("Medical Director: Summit use only");
+  lines.push("Governing Body Chair: Summit use only");
+  try {
+    var blob = Utilities.newBlob(simplePdf_(lines, PSV_FOOTER), "application/pdf", safeName_(value.reference + " - Delineation of privileges.pdf"));
+    var created = folder.createFile(blob);
+    lockDown_(created);
+  } catch (err) { console.error(err); }
 }
 
 function credentialSummary_(documents) {
