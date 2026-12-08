@@ -60,6 +60,9 @@
   .file-row{margin:8px 0}
   .file-row progress{display:block;width:100%;height:10px;margin-top:6px;accent-color:var(--action)}
   .file-error{color:#8a3b2c;font-size:.92rem;margin:6px 0}
+  .review-table{width:100%;border-collapse:collapse;font-size:.9rem}
+  .review-table th,.review-table td{border:1px solid var(--rule);padding:8px;vertical-align:top}
+  .section-row td{background:var(--peach-light);font-weight:650}
   .notice{margin:0 0 12px}
   .confirm{text-align:center;padding:40px 28px}
   .confirm .ref-label{margin:18px 0 0;color:var(--muted);letter-spacing:.08em;font-size:.78rem;text-transform:uppercase}
@@ -1013,8 +1016,77 @@ function applyPreset(params){
   const reference = params.get("reference") || "";
   if (/^[A-Za-z]{2,4}-\d{8}-[A-Za-z0-9]+$/.test(reference) && !S.reminderReference) S.reminderReference = reference;
 }
+function reviewHtml(data){
+  const lines = data.lines || [];
+  let section = "";
+  const table = lines.map(line => {
+    const header = line.section !== section ? (section = line.section, `<tr class="section-row"><td colspan="4">${esc(line.section)}</td></tr>`) : "";
+    if (!line.mustDecide && data.stage !== "md_letter") {
+      return header + `<tr><td>${esc(line.name)}</td><td>${esc(line.requested)}</td><td colspan="2">${esc(line.note||"")}</td></tr>`;
+    }
+    const current = data.stage === "gb" ? (line.gbDecision || "") : (line.mdDecision || "");
+    const choices = data.stage === "gb"
+      ? ["approve","deny"]
+      : ["approve","deny","conditions"];
+    const inputs = data.status === "signed" ? esc(current || "") : choices.map(choice => `<label class="choice"><input type="radio" name="d-${esc(line.name)}" data-decision="${esc(line.name)}" value="${choice}" ${current===choice?"checked":""}> ${choice === "conditions" ? "Approve with conditions" : choice.charAt(0).toUpperCase()+choice.slice(1)}</label>`).join("");
+    const extra = data.stage === "md" && data.status !== "signed" ? `<textarea data-conditions="${esc(line.name)}" placeholder="Conditions, if any"></textarea><textarea data-comment="${esc(line.name)}" placeholder="Comment"></textarea>` : "";
+    return header + `<tr><td>${esc(line.name)}${line.note?`<p class="hint">${esc(line.note)}</p>`:""}</td><td>${esc(line.requested)}</td><td>${inputs}${extra}</td><td>${data.stage==="gb"?esc(line.mdDecision||""):""}</td></tr>`;
+  }).join("");
+  const grants = data.showTemporary ? (data.lines||[]).filter(line => line.mustDecide).map(line => `<label class="choice"><input type="checkbox" data-grant="${esc(line.name)}" checked> Grant temporarily: ${esc(line.name)}</label>`).join("") : "";
+  const dates = data.showTemporary ? `<h3>Temporary privileges</h3><p>The end date is 90 days after the effective date unless you change it.</p><label>Effective date <input id="temp-effective" type="date" value="${esc(data.effective||"")}"></label><label>End date <input id="temp-end" type="date" value="${esc(data.tempEnd||"")}"></label>${grants}` : "";
+  const term = data.showAppointmentEnd ? `<h3>Appointment term</h3><label>End date <input id="appointment-end" type="date" value="${esc(data.appointmentEnd||"")}"></label>` : "";
+  const letter = data.letter ? `<h3>${esc(data.letter.title)}</h3>${(data.letter.paragraphs||[]).map(p=>`<p>${esc(p)}</p>`).join("")}` : "";
+  const files = (data.files||[]).map(file => `<p><button class="btn" type="button" data-review-file="${esc(file.id)}">${esc(file.name)}</button></p>`).join("");
+  const locked = data.status === "signed";
+  return `<div class="card"><h2>${esc(data.roleLabel)} review</h2><p>${esc(data.applicant)}${data.credentials?", "+esc(data.credentials):""}</p><p>${esc(data.specialty)} · ${esc(data.applicationType)} · ${esc(data.reference)}</p><p class="hint">This link expires ${esc(data.expires||"")}. ${data.nameHint?"Name on file: "+esc(data.nameHint)+". ":""}Type the name you are signing with.</p>${files?`<h3>Applicant files</h3>${files}`:""}${letter}<table class="review-table"><thead><tr><th>Privilege</th><th>Requested</th><th>Your decision</th><th>${data.stage==="gb"?"Medical Director":""}</th></tr></thead><tbody>${table}</tbody></table>${dates}${term}<h3>Signature</h3><label>Typed name <input id="review-name" value=""></label>${locked?`<p class="ok">This step is already signed.</p>`:`${padHtml("review")}<label class="choice"><input id="review-attest" type="checkbox"> I confirm these decisions and this signature are mine.</label><p><button class="btn primary" type="button" id="review-submit">Sign and submit</button></p><div id="review-errors" class="error" hidden></div>`}</div>`;
+}
+async function loadReview(token){
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  const response = await fetch(APPS_SCRIPT_URL + join + "review=" + encodeURIComponent(token), {method:"GET", redirect:"follow"});
+  const data = JSON.parse(await response.text());
+  const main = document.getElementById("main");
+  if (!data || data.status === "error") { main.innerHTML = `<div class="card"><h2>Review link</h2><p>${esc((data&&data.message)||"This review link could not be opened.")}</p></div>`; return; }
+  main.innerHTML = reviewHtml(data);
+  mountPads();
+  main.querySelectorAll("[data-review-file]").forEach(button => button.addEventListener("click", async () => {
+    const fileResponse = await fetch(APPS_SCRIPT_URL + join + "review=" + encodeURIComponent(token) + "&file=" + encodeURIComponent(button.dataset.reviewFile), {method:"GET", redirect:"follow"});
+    const file = JSON.parse(await fileResponse.text());
+    if (!file || file.status !== "file") { alert((file && file.message) || "The file could not be opened."); return; }
+    const binary = atob(file.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], {type: file.mime || "application/pdf"}));
+    window.open(url, "_blank");
+  }));
+  const submit = document.getElementById("review-submit");
+  if (!submit) return;
+  submit.addEventListener("click", async () => {
+    const decisions = {};
+    document.querySelectorAll("[data-decision]:checked").forEach(input => {
+      decisions[input.dataset.decision] = { decision: input.value, conditions: (document.querySelector('[data-conditions="'+input.dataset.decision+'"]')||{}).value || "", comment: (document.querySelector('[data-comment="'+input.dataset.decision+'"]')||{}).value || "" };
+    });
+    const pad = document.getElementById("pad-review");
+    const result = await postJson({
+      action: "review-sign", token: token, decisions: decisions, signedBy: (document.getElementById("review-name")||{}).value || "",
+      drawing: pad ? pad.toDataURL("image/png") : "", attested: !!(document.getElementById("review-attest")||{}).checked,
+      effective: (document.getElementById("temp-effective")||{}).value || "", tempEnd: (document.getElementById("temp-end")||{}).value || "",
+      appointmentEnd: (document.getElementById("appointment-end")||{}).value || "",
+      tempGrants: Object.fromEntries(Array.from(document.querySelectorAll("[data-grant]")).map(input => [input.dataset.grant, input.checked])),
+      userAgent: navigator.userAgent
+    });
+    const box = document.getElementById("review-errors");
+    if (!result || result.status !== "signed") {
+      box.hidden = false;
+      box.textContent = (result && (result.errors || [result.message]) || ["The review could not be signed."]).join(" ");
+      return;
+    }
+    loadReview(token);
+  });
+}
 (async function boot(){
   const params = new URLSearchParams(location.search);
+  const reviewToken = params.get("review") || "";
+  if (/^[A-Za-z0-9]{32,128}$/.test(reviewToken)) { await loadReview(reviewToken); return; }
   const resume = params.get("resume") || "";
   if (/^[A-Za-z0-9]{32,128}$/.test(resume)) {
     try {

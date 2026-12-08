@@ -30,7 +30,9 @@ var APPLICATION_HEADERS = [
   "Emergency Contact", "Schools", "Privileges Requested", "Other Procedures", "Immunizations",
   "Documents", "References", "Annual TB Testing Policy", "Health Questionnaire", "CAQH Number", "CAQH Re-attestation Date",
   "CAQH Signature", "CAQH Signed At", "Privacy Notice Accepted At", "ESIGN Consent Accepted At",
-  "Signature Log", "Drive Folder URL", "Notification Email Sent", "Client IP", "Check Payload", "Status"
+  "Signature Log", "Drive Folder URL", "Drive Folder Id", "Notification Email Sent", "Client IP", "Check Payload", "Status",
+  "Privilege Review Status", "Medical Director Decision Date", "Governing Body Decision Date",
+  "Privileges Approved", "Privileges Denied", "Delineation PDF", "Temporary Privileges Letter", "Appointment Letter", "Combined Credentialing File"
 ];
 
 var VERIFICATION_HEADERS = [
@@ -64,6 +66,38 @@ var MANUAL_CHECKS = [
 
 function doGet(e) {
   var params = e && e.parameter ? e.parameter : {};
+  if (String(params.action || "") === "rebuildFile") {
+    try {
+      var rebuildCfg = readConfig_();
+      if (rebuildCfg.error) return json_(rebuildCfg.error);
+      return json_(adminRebuildCombined_(rebuildCfg, params));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The combined file could not be rebuilt." });
+    }
+  }
+  if (String(params.action || "") === "startReview") {
+    try {
+      var reviewCfg = readConfig_();
+      if (reviewCfg.error) return json_(reviewCfg.error);
+      return json_(startReview_(reviewCfg, params));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The review could not be started." });
+    }
+  }
+  var reviewToken = String(params.review || "").trim();
+  if (reviewToken) {
+    try {
+      var tokenCfg = readConfig_();
+      if (tokenCfg.error) return json_(tokenCfg.error);
+      if (params.file) return json_(reviewFile_(tokenCfg, reviewToken, String(params.file)));
+      return json_(reviewPayload_(tokenCfg, reviewToken));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "This review link could not be opened." });
+    }
+  }
   var clientFileId = String(params.clientFileId || "").trim();
   if (clientFileId) {
     try {
@@ -113,6 +147,14 @@ function doPost(e) {
     var preview = null;
     try { preview = JSON.parse(contents); } catch (parseErr) { console.error(parseErr); preview = null; }
     var action = preview && typeof preview.action === "string" ? preview.action : "";
+    if (action === "review-sign") {
+      lock = LockService.getScriptLock();
+      try { lock.waitLock(25000); } catch (busy) {
+        console.error(busy);
+        return json_({ status: "error", message: "The credentialing server is busy. Wait a minute and try again." });
+      }
+      return json_(signReview_(cfg, preview));
+    }
     if (action === "upload" || action === "upload-chunk" || action === "upload-finish" || action === "save-draft") {
       if (contents.length > 32000000) return json_({ status: "error", message: "This file is too large to send. Please use a file under 20 MB." });
       lock = LockService.getScriptLock();
@@ -718,7 +760,10 @@ function persist_(value, cfg) {
     try { folder.setShareableByEditors(false); } catch (err) { console.error(err); }
     saveAllFiles_(folder, value);
     saveTbPdf_(folder, value);
-    savePrivilegePdf_(folder, value);
+    value.folderId = folder.getId();
+    value.delineationLink = savePrivilegePdf_(folder, value) || "";
+    value.temporaryLetterLink = saveTemporaryLetter_(folder, value) || "";
+    saveReviewSnapshot_(folder, value);
   } catch (err) {
     try { folder.setTrashed(true); } catch (trashErr) { console.error(trashErr); }
     throw err;
@@ -749,6 +794,7 @@ function persist_(value, cfg) {
   try { setEmailNote_(cfg, value.reference, emailNote); } catch (err) { console.error(err); }
   try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
   try { markDraftSubmitted_(cfg, value.clientSubmissionId); } catch (err) { console.error(err); }
+  try { scheduleCombinedFile_(value.reference); } catch (err) { console.error(err); }
   return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
 }
 
@@ -1016,7 +1062,17 @@ function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
   row["ESIGN Consent Accepted At"] = (value.signatures.esign && value.signatures.esign.signedAt) || (value.signatures.resignation && value.signatures.resignation.signedAt) || "";
   row["Signature Log"] = signatureLog_(value);
   row["Drive Folder URL"] = folderUrl;
+  row["Drive Folder Id"] = value.folderId || "";
   row["Notification Email Sent"] = "No";
+  row["Privilege Review Status"] = value.privilegeReviewStatus || "";
+  row["Medical Director Decision Date"] = "";
+  row["Governing Body Decision Date"] = "";
+  row["Privileges Approved"] = "";
+  row["Privileges Denied"] = "";
+  row["Delineation PDF"] = value.delineationLink || "";
+  row["Temporary Privileges Letter"] = value.temporaryLetterLink || (value.applicationType === "initial" ? "" : "Not applicable");
+  row["Appointment Letter"] = (value.applicationType === "initial" || value.applicationType === "reappointment") ? "Not started" : "Not applicable";
+  row["Combined Credentialing File"] = "";
   row["Client IP"] = "unavailable";
   row["Check Payload"] = JSON.stringify(checkPayload_(value));
   row.Status = "Received";
@@ -1398,6 +1454,7 @@ function savePsvPdf_(reference, payload, rows, folderUrl, rescreen) {
     var blob = Utilities.newBlob(simplePdf_(buildPsvLines_(reference, payload, rows, rescreen), PSV_FOOTER), "application/pdf", safeName_(title));
     var created = folder.createFile(blob);
     lockDown_(created);
+    try { scheduleCombinedFile_(reference); } catch (scheduleErr) { console.error(scheduleErr); }
     return created.getUrl();
   } catch (err) {
     console.error(err && err.stack ? err.stack : err);
@@ -1713,28 +1770,12 @@ function privilegeText_(value) {
 
 function savePrivilegePdf_(folder, value) {
   var role = SUMMIT_CONFIG.roles[value.role];
-  if (!role || !role.privileges || !role.privileges.length || (value.applicationType !== "initial" && value.applicationType !== "reappointment" && value.applicationType !== "change")) return;
-  var section = (SUMMIT_CONFIG.physicianSupervision || {}).section;
-  var supervision = {};
-  physicianSupervisionPrivileges_().forEach(function (name) { supervision[name] = true; });
-  var lines = ["Delineation of privileges", value.personal.lastName + ", " + value.personal.firstName, value.roleLabel, value.reference, ""];
-  var headed = false;
-  var requested = {};
-  (value.privileges || []).forEach(function (name) { requested[name] = true; });
-  var actions = {};
-  (value.privilegeActions || []).forEach(function (item) { if (item && item.name) actions[item.name] = item.action; });
-  role.privileges.forEach(function (name) {
-    if (!headed && supervision[name]) { lines.push(section); headed = true; }
-    var state = actions[name] ? actions[name] : (requested[name] ? "Requested" : "Not requested");
-    lines.push(state + ": " + name);
-  });
-  lines.push("Medical Director: Summit use only");
-  lines.push("Governing Body Chair: Summit use only");
+  if (!role || !role.privileges || !role.privileges.length || (value.applicationType !== "initial" && value.applicationType !== "reappointment" && value.applicationType !== "change")) return "";
   try {
-    var blob = Utilities.newBlob(simplePdf_(lines, PSV_FOOTER), "application/pdf", safeName_(value.reference + " - Delineation of privileges.pdf"));
-    var created = folder.createFile(blob);
+    var created = folder.createFile(htmlToPdfBlob_(privilegeFormHtml_(privilegeFormModel_(value, {})), personFileName_(value, "Delineation of Privileges")));
     lockDown_(created);
-  } catch (err) { console.error(err); }
+    return created.getUrl();
+  } catch (err) { console.error(err); return ""; }
 }
 
 function credentialSummary_(documents) {

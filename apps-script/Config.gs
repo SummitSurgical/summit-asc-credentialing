@@ -190,6 +190,38 @@ SUMMIT_CONFIG.roles.first_assist.privileges = SUMMIT_CONFIG.firstAssistGroups.re
   return list;
 }, []);
 
+SUMMIT_CONFIG.tempPrivilegesDays = 90;
+SUMMIT_CONFIG.appointmentTermMonths = 24;
+SUMMIT_CONFIG.reappointmentTermMonths = 24;
+SUMMIT_CONFIG.privilegeAttestation = "I certify that I have the training and current competence for each privilege I requested, and that I will practice only within the privileges Summit Surgical Center grants.";
+SUMMIT_CONFIG.letterTemplates = {
+  reviewNote: "DRAFT WORDING FOR ADMIN REVIEW",
+  temporary: {
+    title: "Temporary Privileges",
+    paragraphs: [
+      "Summit Surgical Center grants temporary privileges so the practitioner named above may provide care while the initial appointment is completed.",
+      "Temporary privileges are limited to the procedures marked Granted below. They begin on the effective date and end on the end date unless Summit withdraws them sooner.",
+      "This grant is not a permanent appointment and does not create a right to a hearing if it is allowed to expire."
+    ]
+  },
+  initial: {
+    title: "Initial Appointment",
+    paragraphs: [
+      "The Governing Body of Summit Surgical Center appoints the practitioner named above to the medical staff in the category shown.",
+      "The appointment includes only the privileges marked Approved, including any conditions stated beside them. The practitioner will practice within those privileges and within the Medical Staff Bylaws.",
+      "The appointment begins on the start date and ends on the end date unless it is resigned or revoked earlier."
+    ]
+  },
+  reappointment: {
+    title: "Reappointment",
+    paragraphs: [
+      "The Governing Body of Summit Surgical Center reappoints the practitioner named above to the medical staff in the category shown.",
+      "The reappointment includes only the privileges marked Approved, including any conditions stated beside them.",
+      "The reappointment begins on the start date and ends on the end date unless it is resigned or revoked earlier."
+    ]
+  }
+};
+
 function painPrivileges_() {
   return [
     "History and Physical Procedural",
