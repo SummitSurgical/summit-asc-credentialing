@@ -344,15 +344,20 @@ function adminOk_(given) {
   try {
     var expected = "";
     try { expected = PropertiesService.getScriptProperties().getProperty("ADMIN_TOKEN") || ""; } catch (err) { console.error(err); return false; }
-    if (!given || !expected) return false;
-    var left = sha_(String(given));
-    var right = sha_(String(expected));
-    if (!left || !right) return false;
-    return left === right;
+    return secretEqual_(given, expected);
   } catch (err) {
     console.error(err);
     return false;
   }
+}
+
+function secretEqual_(given, expected) {
+  var left = given == null ? "" : String(given);
+  var right = expected == null ? "" : String(expected);
+  if (!left || !right || left.length !== right.length) return false;
+  var diff = 0;
+  for (var i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return diff === 0;
 }
 
 function reviewSheet_(cfg) {

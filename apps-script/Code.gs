@@ -75,7 +75,9 @@ function doGet(e) {
     try {
       var rosterCfg = readConfig_();
       if (rosterCfg.error) return json_(rosterCfg.error);
-      return json_(exportRoster_(rosterCfg));
+      var roster = exportRoster_(rosterCfg);
+      if (String(params.format || "") === "csv") return csv_(roster.csv);
+      return json_(roster);
     } catch (err) {
       console.error(err && err.stack ? err.stack : err);
       return json_({ status: "error", message: "The roster could not be exported." });
@@ -1880,12 +1882,16 @@ function rateOk_(email) {
 }
 function sha_(text) {
   try {
-    var digest = Utilities.computeDigest(Utilities.Digest.SHA_256, String(text == null ? "" : text));
+    var input = String(text == null ? "" : text);
+    var algorithm = Utilities.Digest && Utilities.Digest.SHA_256;
+    if (!algorithm && Utilities.DigestAlgorithm) algorithm = Utilities.DigestAlgorithm.SHA_256;
+    var digest = Utilities.Charset && Utilities.Charset.UTF_8
+      ? Utilities.computeDigest(algorithm, input, Utilities.Charset.UTF_8)
+      : Utilities.computeDigest(algorithm, input);
     var out = "";
     for (var i = 0; i < digest.length; i++) {
-      var n = Number(digest[i]);
-      if (!isFinite(n)) return "";
-      if (n < 0) n += 256;
+      var n = unsignedByte_(digest[i]);
+      if (!isFinite(n) || n < 0 || n > 255) return "";
       var hex = n.toString(16);
       out += hex.length < 2 ? "0" + hex : hex;
     }
@@ -1895,12 +1901,20 @@ function sha_(text) {
     return "";
   }
 }
+function unsignedByte_(byte) {
+  var n = typeof byte === "number" ? byte : parseInt(byte, 10);
+  if (!isFinite(n)) n = Number(byte);
+  if (!isFinite(n)) return NaN;
+  if (n < 0) n += 256;
+  return n;
+}
 function makeReference_(type) {
   var prefix = "SSC";
   SUMMIT_CONFIG.applicationTypes.forEach(function (item) { if (item.id === type) prefix = item.prefix; });
   return prefix + "-" + Utilities.formatDate(new Date(), ZONE, "yyyyMMdd") + "-" + Utilities.getUuid().replace(/-/g, "").slice(0, 8).toUpperCase();
 }
 function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.TEXT); }
+function csv_(text) { return ContentService.createTextOutput(String(text == null ? "" : text)).setMimeType(ContentService.MimeType.CSV); }
 
 function draftAction_(action, data, cfg) {
   if (!data || typeof data !== "object") return { status: "error", message: "The request could not be read." };
