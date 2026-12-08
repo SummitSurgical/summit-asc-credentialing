@@ -33,7 +33,7 @@ var APPLICATION_HEADERS = [
   "Signature Log", "Drive Folder URL", "Drive Folder Id", "Notification Email Sent", "Client IP", "Check Payload", "Status",
   "Privilege Review Status", "Medical Director Decision Date", "Governing Body Decision Date",
   "Privileges Approved", "Privileges Denied", "Delineation PDF", "Temporary Privileges Letter", "Appointment Letter", "Combined Credentialing File",
-  "NPI Name Check", "Signed Documents", "Appointment Start", "Appointment End", "Reappraisal Due", "Staff Category", "Engagement", "Deferral Due"
+  "NPI Name Check", "Signed Documents", "Appointment Start", "Appointment End", "Reappraisal Due", "Staff Category", "Engagement", "Deferral Due", "Last exclusion screen", "Peer Invites Sent"
 ];
 
 var VERIFICATION_HEADERS = [
@@ -68,12 +68,14 @@ var MANUAL_CHECKS = [
 function doGet(e) {
   var params = e && e.parameter ? e.parameter : {};
   if (String(params.action || "") === "npiCheck") return json_(handleNpiCheck_(params));
+  if (String(params.action || "") === "roster-export" || String(params.action || "") === "rebuildFile" || String(params.action || "") === "startReview" || String(params.action || "") === "sendPeerInvites") {
+    if (!adminOk_(params.adminToken)) return json_({ status: "error", message: "The administrator token was not accepted." });
+  }
   if (String(params.action || "") === "roster-export") {
     try {
       var rosterCfg = readConfig_();
       if (rosterCfg.error) return json_(rosterCfg.error);
-      if (!adminOk_(params.adminToken)) return json_({ status: "error", message: "The administrator token was not accepted." });
-      return json_({ status: "ok", message: "The operating room roster will be generated from the Privilege Roster sheet.", title: "Operating Room Surgical Privilege Roster" });
+      return json_(exportRoster_(rosterCfg));
     } catch (err) {
       console.error(err && err.stack ? err.stack : err);
       return json_({ status: "error", message: "The roster could not be exported." });
@@ -81,7 +83,24 @@ function doGet(e) {
   }
   var peerToken = String(params.peer || "").trim();
   if (peerToken) {
-    return json_({ status: "open", message: "Complete the peer evaluation. It is stored with the credentialing file and is not sent to NPDB." });
+    try {
+      var peerCfg = readConfig_();
+      if (peerCfg.error) return json_(peerCfg.error);
+      return json_(peerPayload_(peerCfg, peerToken));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "This peer evaluation link could not be opened." });
+    }
+  }
+  if (String(params.action || "") === "sendPeerInvites") {
+    try {
+      var inviteCfg = readConfig_();
+      if (inviteCfg.error) return json_(inviteCfg.error);
+      return json_(sendPeerInvites_(inviteCfg, String(params.reference || ""), true));
+    } catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The peer invitations could not be sent." });
+    }
   }
   if (String(params.action || "") === "rebuildFile") {
     try {
@@ -164,6 +183,9 @@ function doPost(e) {
     var preview = null;
     try { preview = JSON.parse(contents); } catch (parseErr) { console.error(parseErr); preview = null; }
     var action = preview && typeof preview.action === "string" ? preview.action : "";
+    if (action === "peer-response") {
+      return json_(savePeerResponse_(cfg, preview));
+    }
     if (action === "review-sign") {
       lock = LockService.getScriptLock();
       try { lock.waitLock(25000); } catch (busy) {
@@ -852,7 +874,6 @@ function persist_(value, cfg) {
   try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
   try { markDraftSubmitted_(cfg, value.clientSubmissionId); } catch (err) { console.error(err); }
   try { scheduleCombinedFile_(value.reference); } catch (err) { console.error(err); }
-  try { sendPeerInvites_(cfg, value); } catch (err) { console.error(err); }
   return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
 }
 
@@ -1855,10 +1876,21 @@ function rateOk_(email) {
   } catch (err) { console.error(err); return true; }
 }
 function sha_(text) {
-  return Utilities.computeDigest(Utilities.Digest.SHA_256, text).map(function (b) {
-    var n = (b + 256) % 256;
-    return (n < 16 ? "0" : "") + n.toString(16);
-  }).join("");
+  try {
+    var digest = Utilities.computeDigest(Utilities.Digest.SHA_256, String(text == null ? "" : text));
+    var out = "";
+    for (var i = 0; i < digest.length; i++) {
+      var n = Number(digest[i]);
+      if (!isFinite(n)) return "";
+      if (n < 0) n += 256;
+      var hex = n.toString(16);
+      out += hex.length < 2 ? "0" + hex : hex;
+    }
+    return out;
+  } catch (err) {
+    console.error(err);
+    return "";
+  }
 }
 function makeReference_(type) {
   var prefix = "SSC";

@@ -341,10 +341,18 @@ function approvedForLetter_(lines, mdDecisions, gbDecisions) {
 }
 
 function adminOk_(given) {
-  var expected = "";
-  try { expected = PropertiesService.getScriptProperties().getProperty("ADMIN_TOKEN") || ""; } catch (err) { console.error(err); }
-  if (!given || !expected) return false;
-  return sha_(String(given)) === sha_(String(expected));
+  try {
+    var expected = "";
+    try { expected = PropertiesService.getScriptProperties().getProperty("ADMIN_TOKEN") || ""; } catch (err) { console.error(err); return false; }
+    if (!given || !expected) return false;
+    var left = sha_(String(given));
+    var right = sha_(String(expected));
+    if (!left || !right) return false;
+    return left === right;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
 }
 
 function reviewSheet_(cfg) {
@@ -483,18 +491,25 @@ function startReview_(cfg, params) {
   if (!adminOk_(params.adminToken)) return { status: "error", message: "The administrator token was not accepted." };
   var reference = String(params.reference || "").trim();
   if (!reference) return { status: "error", message: "Enter a reference number." };
-  var rows = Object.prototype.hasOwnProperty.call(params, "verificationRows") ? params.verificationRows : loadVerificationRows_(cfg, reference);
-  var peers = Object.prototype.hasOwnProperty.call(params, "peerRows") ? params.peerRows : [];
+  var record = null;
+  try { record = applicationRecord_(cfg, reference); } catch (err) { console.error(err); record = null; }
+  if (!record) return { status: "error", message: "That reference number was not found." };
+  var facts = reviewFactsFromRecord_(record);
+  var rows = loadVerificationRows_(cfg, reference);
+  var peers = loadPeerRows_(cfg, reference);
   var gate = reviewGateFromRows_(rows, peers, {
-    dea: params.dea === true, board: params.board === true,
-    npdbRequired: params.npdbRequired === true || params.npdbRequired === false ? params.npdbRequired === true : npdbRequiredForApplication_(params.applicationType || ""),
-    peerCount: params.peerCount == null ? requiredPeerCount_(cfg, reference) : Number(params.peerCount), checklist: params.checklist || []
+    dea: facts.dea, board: facts.board,
+    npdbRequired: facts.npdbRequired,
+    peerCount: facts.peerCount, checklist: []
   });
   if (gate.missing.length) {
     if (params.override === "yes") {
       if (!clip_(params.overrideReason, 500)) return { status: "error", message: "Enter the reason for overriding the verification gate." };
       auditReview_(cfg, reference, "md", "override " + clip_(params.overrideReason, 300), "");
     } else return { status: "error", message: gate.message, errors: gate.missing };
+  }
+  if (peerInvitesEnabled_() && String(record["Peer Invites Sent"] || "") !== "Yes") {
+    try { sendPeerInvites_(cfg, reference, false); } catch (err) { console.error(err); }
   }
   return beginStage_(cfg, reference, "md");
 }
@@ -703,12 +718,31 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
     cells["Privileges Approved"] = approved;
     cells["Privileges Denied"] = denied;
   }
+  if (stage === "administrator") {
+    cells["Privilege Review Status"] = "Awaiting Governing Body";
+    cells["Temporary Privileges Letter"] = "Administrator signed";
+    try {
+      appendGbMinutes_(cfg, { reference: snapshot.reference, applicant: (snapshot.personal.lastName || "") + ", " + (snapshot.personal.firstName || ""), action: "Temporary privileges granted", recordedAt: when, note: "Granted by the Administrator after conference with the Medical Director. Record at the next Governing Body meeting." });
+    } catch (err) { console.error(err); }
+  }
   if (stage === "gb") {
     cells["Governing Body Decision Date"] = day;
     cells["Privilege Review Status"] = "Final";
     cells.Status = "Governing Body signed";
     cells["Privileges Approved"] = approved;
     cells["Privileges Denied"] = denied;
+    try {
+      syncPrivilegeRoster_(cfg, {
+        type: snapshot.applicationType === "reappointment" ? "reappointment" : (snapshot.applicationType === "change" ? "change" : "initial"),
+        name: (snapshot.personal.lastName || "") + ", " + (snapshot.personal.firstName || ""),
+        role: snapshot.roleLabel, roleId: snapshot.role, reference: snapshot.reference, granted: day, expires: data.appointmentEnd || "",
+        staffCategory: staffCategoryFor_(snapshot.role),
+        lines: privilegeLines_(value).filter(function (line) { return line.mustDecide; }).map(function (line) {
+          var decision = (gbDecisions[line.name] || {});
+          return { name: line.name, action: decision.decision === "deny" ? "remove" : "add", status: decision.decision === "deny" ? "Denied" : "Approved", conditions: (mdDecisions[line.name] || {}).conditions || "" };
+        })
+      });
+    } catch (err) { console.error(err); }
   }
   if (snapshot.applicationType === "initial" && (stage === "md" || stage === "gb")) {
     var dates = reviewDates_("initial", day, { effective: data.effective, tempEnd: data.tempEnd });
@@ -739,7 +773,8 @@ function applyReviewMilestone_(cfg, record, folder, snapshot, stage, data, signe
   }
   if (Object.keys(cells).length) setApplicationCells_(cfg, snapshot.reference, cells);
   noticesAfter_(stage, snapshot.applicationType).forEach(function (notice) {
-    if (notice.to === "governing") beginStage_(cfg, snapshot.reference, "gb");
+    if (notice.to === "administrator") beginStage_(cfg, snapshot.reference, "administrator");
+    else if (notice.to === "governing") beginStage_(cfg, snapshot.reference, "gb");
     else if (notice.to === "medical") beginStage_(cfg, snapshot.reference, "md_letter");
     else if (notice.stage === "delineation") {
       try {

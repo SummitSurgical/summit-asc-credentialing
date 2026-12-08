@@ -1138,8 +1138,42 @@ async function loadReview(token){
     loadReview(token);
   });
 }
+function peerFormHtml(data){
+  const model = (typeof peerFormModel_ === "function") ? null : null;
+  const questions = (data && data.questions) || SUMMIT_CONFIG.peerEvaluation.questions;
+  const scale = (data && data.scale) || SUMMIT_CONFIG.peerEvaluation.scale;
+  const rows = questions.map(question => `<fieldset><legend>${esc(question)}</legend>${scale.map(choice => `<label class="choice"><input type="radio" name="peer-${esc(question)}" value="${esc(choice)}"> ${esc(choice)}</label>`).join("")}</fieldset>`).join("");
+  const recommendation = (data && data.recommendation) || ["Yes", "Yes with reservations", "No"];
+  return `<form class="card" id="peer-form"><h2>Peer evaluation</h2><p>Reference ${esc((data&&data.reference)||"")}. This evaluation covers competence, clinical judgment, technical skill, and professional ethics. It is not sent to the National Practitioner Data Bank.</p>${rows}<fieldset><legend>Recommendation</legend>${recommendation.map(choice => `<label class="choice"><input type="radio" name="peer-recommendation" value="${esc(choice)}"> ${esc(choice)}</label>`).join("")}</fieldset><label>Comments <textarea id="peer-comments"></textarea></label><label>Typed signature <input id="peer-name" autocomplete="name"></label><label>Date <input id="peer-date" type="date"></label><p><button class="btn primary" type="submit">Submit evaluation</button></p><div id="peer-errors" class="error" hidden></div></form>`;
+}
+async function loadPeer(token){
+  const join = APPS_SCRIPT_URL.indexOf("?") >= 0 ? "&" : "?";
+  let data = { status: "open", questions: SUMMIT_CONFIG.peerEvaluation.questions, scale: SUMMIT_CONFIG.peerEvaluation.scale, recommendation: ["Yes","Yes with reservations","No"] };
+  try {
+    const response = await fetch(APPS_SCRIPT_URL + join + "peer=" + encodeURIComponent(token), {method:"GET", redirect:"follow"});
+    const parsed = JSON.parse(await response.text());
+    if (parsed && parsed.status !== "error") data = parsed;
+    else { document.getElementById("main").innerHTML = `<div class="card"><h2>Peer evaluation</h2><p>${esc((parsed&&parsed.message)||"This link could not be opened.")}</p></div>`; return; }
+  } catch (err) { /* Show the form from the shared questions if the lookup cannot be read yet. */ }
+  document.getElementById("main").innerHTML = peerFormHtml(data);
+  document.getElementById("peer-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const answers = {};
+    SUMMIT_CONFIG.peerEvaluation.questions.forEach(question => {
+      const chosen = document.querySelector('input[name="peer-'+question+'"]:checked');
+      if (chosen) answers[question] = chosen.value;
+    });
+    const recommendation = (document.querySelector('input[name="peer-recommendation"]:checked')||{}).value || "";
+    const result = await postJson({ action: "peer-response", token: token, answers: answers, recommendation: recommendation, comments: (document.getElementById("peer-comments")||{}).value || "", signedBy: (document.getElementById("peer-name")||{}).value || "", signedOn: (document.getElementById("peer-date")||{}).value || "" });
+    const box = document.getElementById("peer-errors");
+    if (!result || result.status !== "saved") { box.hidden = false; box.textContent = (result && (result.errors || [result.message]) || ["The evaluation could not be saved."]).join(" "); return; }
+    document.getElementById("main").innerHTML = `<div class="card"><h2>Peer evaluation received</h2><p>Thank you. Your evaluation is stored with the credentialing file.</p></div>`;
+  });
+}
 (async function boot(){
   const params = new URLSearchParams(location.search);
+  const peerToken = params.get("peer") || "";
+  if (/^[A-Za-z0-9]{32,128}$/.test(peerToken)) { await loadPeer(peerToken); return; }
   const reviewToken = params.get("review") || "";
   if (/^[A-Za-z0-9]{32,128}$/.test(reviewToken)) { await loadReview(reviewToken); return; }
   const resume = params.get("resume") || "";

@@ -46,15 +46,18 @@ assert(!context.peerEvaluatorOk_({ email: "a@example.com", lastName: "Quinn", ro
 
 const open = context.reviewGateFromRows_([], [], { peerCount: 2, npdbRequired: false });
 assert(open.missing.length > 0, "open checks block review");
-const refused = context.startReview_({}, { adminToken: "test-token", reference: "CHG-1", verificationRows: [], peerRows: [], peerCount: 2 });
-assert(refused.status === "error" && refused.errors.length > 0, "startReview_ refuses an open file");
+const facts = context.reviewFactsFromRecord_({ "Application Type": "Initial appointment", "Role Id": "md_pain" });
+assert(facts.npdbRequired === true && facts.dea === true && facts.board === true && facts.staff === false && facts.peerCount === 3, "review facts come from the stored application");
+const ignored = context.startReview_({}, { adminToken: "test-token", reference: "INI-1", applicationType: "initial", dea: "true", board: "true" });
+assert(ignored.status === "error" && ignored.message === "That reference number was not found.", "startReview_ does not trust the URL for the application type");
 const closed = [{ Check: "State licensing board", "Date Checked": "2026-12-01", "Checked By": "Admin", Result: "Clear", "Source URL": "https://example.test" }, { Check: "OIG exclusion list", "Date Checked": "2026-12-01", "Checked By": "Admin", Result: "Clear", "Report Link": "https://example.test/r" }, { Check: "SAM.gov exclusions", "Date Checked": "2026-12-01", "Checked By": "Admin", Result: "Clear", "Source URL": "https://example.test" }];
 const npdbOnlyUrl = context.reviewGateFromRows_([{ Check: "NPDB", "Date Checked": "2026-12-01", "Checked By": "Admin", Result: "Reviewed", "Source URL": "https://www.npdb.hrsa.gov/" }], [], { npdbRequired: true, peerCount: 0 });
 assert(npdbOnlyUrl.missing.indexOf("NPDB response PDF") !== -1, "a website address is not the NPDB response PDF");
 const npdbPdf = context.reviewGateFromRows_([{ Check: "NPDB", "Date Checked": "2026-12-01", "Checked By": "Admin", Result: "Reviewed", "Report Link": "https://drive.example/npdb-response.pdf" }], [], { npdbRequired: true, peerCount: 0 });
 assert(npdbPdf.missing.indexOf("NPDB response PDF") === -1, "the response PDF satisfies the NPDB gate");
-const initialBlocked = context.startReview_({}, { adminToken: "test-token", reference: "INI-1", applicationType: "initial", verificationRows: closed, peerRows: [], peerCount: 0 });
-assert(initialBlocked.status === "error" && initialBlocked.errors.indexOf("NPDB response PDF") !== -1, "initial review waits for the NPDB PDF");
+const initialFacts = context.reviewFactsFromRecord_({ "Application Type": "Initial appointment", "Role Id": "md_pain" });
+const initialBlocked = context.reviewGateFromRows_(closed, [], { dea: initialFacts.dea, board: initialFacts.board, npdbRequired: initialFacts.npdbRequired, peerCount: 0 });
+assert(initialBlocked.missing.indexOf("NPDB response PDF") !== -1, "initial review waits for the NPDB PDF");
 assert(context.tempGrantAllowed_(closed).allowed, "temporary grant waits for license and exclusion screening");
 assert(!context.tempGrantAllowed_([]).allowed, "temporary grant is held when screening is open");
 
