@@ -4,1093 +4,408 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Summit Surgical Center credentialing application</title>
-<meta name="description" content="Credentialing and privilege application for Summit Surgical Center in Las Vegas.">
+<meta name="description" content="Credentialing application for Summit Surgical Center in Las Vegas.">
+<link rel="stylesheet" href="data:text/css,">
 <style>
-  *{box-sizing:border-box}
-  :root{
-    --blue:#185FA5;--blue-dark:#0C447C;--blue-light:#E6F1FB;--blue-mid:#B5D4F4;
-    --green:#2f5d12;--green-light:#EAF3DE;--green-mid:#C0DD97;
-    --amber:#6b3f08;--amber-light:#FAEEDA;--amber-mid:#e0b15a;
-    --red:#8f2424;--red-light:#FCEBEB;--red-mid:#F0b4b4;
-    --text:#1a1a18;--text-sec:#3f3e3a;--border:#d5d2cb;--border-strong:#8d8b84;
-    --bg:#fff;--bg-sec:#f7f6f2;--bg-ter:#efeee8;--radius:8px;
-  }
-  html{scroll-behavior:smooth}
-  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5;color:var(--text);background:var(--bg-ter)}
-  h1,h2,h3,p{margin:0}
-  a{color:var(--blue-dark)}
-  .skip{position:absolute;left:-999px;top:0;background:#fff;padding:8px 12px;z-index:10000}
-  .skip:focus{left:8px;top:8px}
-  .site-header{background:var(--blue);color:#fff}
-  .site-header .inner,.footer-inner,.progress-inner,.container{max-width:760px;margin:0 auto;padding:16px}
-  .site-header .inner{display:flex;gap:14px;align-items:center}
-  .logo{width:42px;height:42px;flex:none}
-  .site-header h1{font-size:1.15rem}
-  .site-header p,.footer{font-size:.9rem}
-  .site-header p{opacity:.92}
-  .progress-wrap{background:#fff;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20}
-  .step-pills{display:flex;gap:6px;overflow-x:auto;list-style:none;margin:0 0 8px;padding:0}
-  .step-pill{padding:4px 10px;border-radius:999px;background:var(--bg-ter);color:var(--text-sec);font-size:.8rem;white-space:nowrap}
-  .step-pill.done{background:var(--green-light);color:var(--green)}
-  .step-pill.active{background:var(--blue);color:#fff}
-  .prog-bar{height:6px;background:var(--bg-ter);border-radius:99px}
-  .prog-fill{height:100%;background:var(--blue);border-radius:99px}
-  .container{padding-top:20px;padding-bottom:48px}
-  .card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:24px}
-  .sec-head{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border)}
-  .sec-head h2{font-size:1.35rem}
-  .sec-head p,.hint,.doc-sub,.auth-text{color:var(--text-sec);font-size:.95rem}
-  .hint{margin:4px 0 6px}
-  fieldset{border:0;margin:0 0 16px;padding:0}
-  legend{font-weight:650;padding:0;margin-bottom:8px}
-  label{font-weight:600;font-size:.92rem}
-  .req{color:var(--red)}
-  input[type=text],input[type=email],input[type=tel],input[type=date],select,textarea{
-    width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius);
-    font:inherit;color:inherit;background:#fff
-  }
-  textarea{resize:vertical}
-  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
-  .form-row.full{grid-column:1/-1}
-  .choice-card,.priv-item{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin:8px 0;font-weight:500;cursor:pointer}
-  .choice-card:has(input:checked),.priv-item:has(input:checked){border-color:var(--blue);background:var(--blue-light)}
-  .choice-card input,.priv-item input{width:1.15rem;height:1.15rem;margin-top:2px;flex:none;accent-color:var(--blue)}
-  .btn{min-height:44px;padding:10px 18px;border-radius:var(--radius);border:1px solid var(--border-strong);background:#fff;font:inherit;cursor:pointer}
-  .btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
-  .btn.primary:hover{background:var(--blue-dark)}
-  .btn-row{display:flex;justify-content:space-between;gap:12px;margin-top:20px}
-  .alert{padding:12px 14px;border-radius:var(--radius);margin:0 0 16px}
-  .alert.danger{background:var(--red-light);border:1px solid var(--red-mid);color:var(--red)}
-  .alert.info{background:var(--blue-light);border:1px solid var(--blue-mid);color:var(--blue-dark)}
-  .alert.warn{background:var(--amber-light);border:1px solid var(--amber-mid);color:var(--amber)}
-  .alert ul{margin:8px 0 0;padding-left:1.2rem}
-  .field-error{color:var(--red);font-size:.9rem;margin:4px 0 0}
-  .doc-block,.auth-card,.imm-card{border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin:0 0 12px}
-  .doc-block h3,.imm-card h3,.auth-card h3{font-size:1rem}
-  .doc-status{font-size:.9rem;margin:8px 0}
-  .badge{display:inline-block;font-size:.75rem;font-weight:650;padding:2px 8px;border-radius:99px;background:var(--red-light);color:var(--red)}
-  .badge.opt{background:var(--bg-ter);color:var(--text-sec)}
-  .upload-area{position:relative;display:block;margin-top:8px;padding:12px;border:1.5px dashed var(--border-strong);border-radius:var(--radius);text-align:center;font-weight:500;cursor:pointer}
-  .upload-area:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px rgba(24,95,165,.15)}
-  .file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-  .file-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
-  .file-chip{display:flex;justify-content:space-between;gap:8px;align-items:center;background:var(--bg-sec);border:1px solid var(--border);border-radius:999px;padding:6px 10px;font-size:.9rem}
-  .sig-confirm{background:var(--green-light);border:1px solid var(--green-mid);color:var(--green);border-radius:var(--radius);padding:10px 12px;margin-top:8px}
-  .review{display:grid;grid-template-columns:minmax(150px,38%) 1fr;gap:8px 12px;margin:0}
-  .review dt{color:var(--text-sec)}
-  .review dd{margin:0;font-weight:650}
-  .reference{font-size:1.35rem;letter-spacing:.03em}
-  .footer{background:#fff;border-top:1px solid var(--border);color:var(--text-sec)}
-  .visually-hidden,.hp{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-  #loading-overlay{display:none;position:fixed;inset:0;background:rgba(255,255,255,.92);z-index:50;align-items:center;justify-content:center;text-align:center;padding:24px}
-  #loading-overlay.active{display:flex}
-  .spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 12px}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-  @media(max-width:640px){.form-grid,.review{grid-template-columns:1fr}.card{padding:16px}}
-  @media(prefers-reduced-motion:reduce){.spinner{animation:none}html{scroll-behavior:auto}}
-  @media print{.site-header,.progress-wrap,.footer,.btn,.hp,#loading-overlay{display:none!important}body{background:#fff}.card{border:0}}
+  *{box-sizing:border-box} :root{--blue:#185FA5;--blue-dark:#0C447C;--text:#1a1a18;--muted:#3f3e3a;--line:#d5d2cb;--bg:#efeee8;--card:#fff;--ok:#eaf3de;--bad:#fde8e8}
+  body{margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text);background:var(--bg)}
+  header{background:var(--blue);color:#fff} header .inner,main,.foot{max-width:900px;margin:0 auto;padding:16px}
+  h1{font-size:1.2rem;margin:0} h2{margin:0 0 8px} a{color:var(--blue-dark)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:16px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} .full{grid-column:1/-1}
+  label{font-weight:650;font-size:.92rem} .hint,.muted{color:var(--muted);font-size:.92rem}
+  input,select,textarea{width:100%;margin-top:4px;padding:8px 10px;border:1px solid #8d8b84;border-radius:8px;font:inherit}
+  .choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}
+  .choice:has(input:checked){border-color:var(--blue);background:#e6f1fb}
+  table{width:100%;border-collapse:collapse;font-size:.92rem} th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+  .summit{background:#f7f6f2;color:var(--muted)}
+  .btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #8d8b84;background:#fff;font:inherit;cursor:pointer}
+  .btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)} .row{display:flex;justify-content:space-between;gap:12px;margin-top:16px}
+  .error{background:var(--bad);border:1px solid #e7b4b4;padding:10px;border-radius:8px;margin-bottom:12px}
+  .ok{background:var(--ok);padding:8px;border-radius:8px}
+  canvas.sig{border:1px solid #8d8b84;border-radius:8px;touch-action:none;background:#fff;width:100%;height:120px}
+  .pills{display:flex;gap:6px;overflow:auto;list-style:none;padding:0;margin:0 0 8px} .pills li{background:#fff;border-radius:99px;padding:2px 8px;font-size:.78rem;white-space:nowrap}
+  .pills .now{background:var(--blue);color:#fff} .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .hp{position:absolute;left:-9999px}
+  @media(max-width:700px){.grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<a class="skip" href="#main">Skip to the application</a>
-<header class="site-header">
-  <div class="inner">
-    <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="10" fill="rgba(255,255,255,.18)"/><path d="M7 33l10-16 6 10 6-14 12 20" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
-    <div>
-      <h1>Summit Surgical Center</h1>
-      <p>Credentialing and privilege application · Las Vegas, Nevada</p>
-    </div>
-  </div>
-</header>
-<div class="progress-wrap" id="progress-wrap" hidden>
-  <div class="progress-inner">
-    <ol class="step-pills" id="step-pills"></ol>
-    <div class="prog-bar" id="prog-bar" role="progressbar" aria-valuemin="1" aria-valuemax="9" aria-valuenow="1" aria-valuetext="Step 1 of 9: Start"><div class="prog-fill" id="prog-fill"></div></div>
-  </div>
-</div>
-<div id="live" class="visually-hidden" aria-live="polite"></div>
-<div id="loading-overlay"><div><div class="spinner" aria-hidden="true"></div><p>Submitting the application. Please keep this page open.</p></div></div>
-<main class="container" id="main"></main>
-<footer class="footer"><div class="footer-inner">Summit Surgical Center · 3820 S Hualapai Way, Las Vegas, NV 89147 · Stephanie Holmstrom, Administrator · <a href="mailto:admin@summitsurgicalnv.com">admin@summitsurgicalnv.com</a></div></footer>
-<noscript><p class="container">This application needs JavaScript. Email admin@summitsurgicalnv.com for a paper packet.</p></noscript>
+<header><div class="inner"><h1>Summit Surgical Center</h1><p>Credentialing application · Las Vegas, Nevada</p></div></header>
+<nav class="inner" id="progress" hidden><ol class="pills" id="pills"></ol></nav>
+<main id="main"></main>
+<footer class="foot">Summit Surgical Center · 3820 S Hualapai Way, Las Vegas, NV 89147 · <a href="mailto:admin@summitsurgicalnv.com">admin@summitsurgicalnv.com</a></footer>
+<script src="config.js"></script>
 <script>
 "use strict";
-// The only backend setting. Paste the deployed Apps Script URL here. See SETUP.md.
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/YOUR_APPS_SCRIPT_URL_HERE/exec";
+const BYLAWS_URL = "YOUR_BYLAWS_URL_HERE";
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 18 * 1024 * 1024;
-const FACILITY_EMAIL = "admin@summitsurgicalnv.com";
-
-const STEPS = [
-  {id:"intro", label:"Start"},
-  {id:"role", label:"Role"},
-  {id:"personal", label:"Profile"},
-  {id:"privileges", label:"Privileges"},
-  {id:"immunizations", label:"Immunizations"},
-  {id:"documents", label:"Documents"},
-  {id:"authorizations", label:"Authorizations"},
-  {id:"caqh", label:"CAQH"},
-  {id:"review", label:"Review"}
-];
-
-const STATE_NAMES = {AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};
-
-const DOC = {
-  nv_md:{label:"Nevada medical license", hint:"Active license to practice medicine in Nevada.", number:true, numberLabel:"Nevada medical license number", expires:true},
-  nv_rn:{label:"Nevada RN license", hint:"Active Nevada registered nurse license.", number:true, numberLabel:"Nevada RN license number", expires:true},
-  nv_aprn:{label:"Nevada APRN license with CRNA recognition", hint:"The license must show certified registered nurse anesthetist recognition.", number:true, numberLabel:"Nevada APRN license number", expires:true},
-  nbcrna:{label:"NBCRNA certification", hint:"Current National Board of Certification and Recertification for Nurse Anesthetists certification.", number:true, numberLabel:"NBCRNA certification number", expires:true},
-  board_cert:{label:"Board certification", hint:"", number:true, numberLabel:"Certificate number", expires:false},
-  dea:{label:"DEA registration", hint:"Federal Drug Enforcement Administration certificate.", number:true, numberLabel:"DEA number", expires:true},
-  nv_pharmacy:{label:"Nevada Board of Pharmacy registration", hint:"Nevada controlled-substance registration.", number:true, numberLabel:"Nevada Board of Pharmacy number", expires:true},
-  npi_doc:{label:"NPI confirmation", hint:"NPPES letter or a screenshot of the NPI registry. Enter the number on your profile.", number:false, expires:false},
-  degree:{label:"Degree or diploma", hint:"", number:false, expires:false},
-  residency:{label:"Residency certificate", hint:"Certificate of completion.", number:false, expires:false},
-  fellowship:{label:"Fellowship certificate", hint:"Upload this only if you completed a fellowship.", number:false, expires:false},
-  malpractice:{label:"Malpractice face sheet", hint:"Declarations page showing the named insured and limits of at least $1,000,000 per occurrence and $3,000,000 aggregate.", number:false, expires:false},
-  case_log:{label:"24-month case log", hint:"Procedures or interpretations from the most recent 24 months, with dates and locations.", number:false, expires:false},
-  bls:{label:"BLS certification", hint:"Current Basic Life Support card.", number:false, expires:true},
-  acls:{label:"ACLS certification", hint:"Current Advanced Cardiovascular Life Support card.", number:false, expires:true},
-  pals:{label:"PALS certification", hint:"Current Pediatric Advanced Life Support card.", number:false, expires:true},
-  fluoro:{label:"Fluoroscopy or radiation-safety training", hint:"Permit or training record for fluoroscopy you will use.", number:false, expires:false},
-  radiation:{label:"Radiation authorization", hint:"Nevada radiation authorization or radiation-safety training.", number:false, expires:false},
-  cme:{label:"CME record", hint:"Continuing medical education for the current license period.", number:false, expires:false},
-  ce:{label:"Continuing education", hint:"Continuing education for your current renewal period.", number:false, expires:false},
-  photo_id:{label:"Government photo ID", hint:"Driver license, passport, or state identification card.", number:false, expires:false},
-  badge_photo:{label:"Badge photo", hint:"A recent head-and-shoulders photo.", number:false, expires:false, image:true},
-  cst:{label:"CST certification", hint:"Current NBSTSA certified surgical technologist card.", number:true, numberLabel:"CST number", expires:true},
-  arrt:{label:"ARRT certification", hint:"Current American Registry of Radiologic Technologists registration.", number:true, numberLabel:"ARRT number", expires:true},
-  nv_rad:{label:"Nevada radiologic technologist license", hint:"Active Nevada license or certificate.", number:true, numberLabel:"Nevada radiologic technologist number", expires:true},
-  cv:{label:"Curriculum vitae", hint:"Current curriculum vitae.", number:false, expires:false},
-  admin_cert:{label:"Nursing administration certification", hint:"Upload this only if you hold one.", number:false, expires:false},
-  ma_cert:{label:"Medical assistant certification", hint:"CMA, RMA, or CCMA, if you hold one.", number:false, expires:false}
-};
-
-const ROLE = {
-  md_pain:{label:"Pain management physician (MD/DO)", group:"Physician", lip:true, references:3,
-    requiredDocs:["nv_md","dea","nv_pharmacy","board_cert","degree","residency","npi_doc","malpractice","case_log","bls","acls","fluoro","cme","photo_id","badge_photo"],
-    ifHeldDocs:["pals"], optionalDocs:["fellowship"],
-    privileges:["Epidural steroid injections (cervical, thoracic, lumbar)","Spinal cord stimulator implant or trial","Radiofrequency ablation","Facet joint injections and medial branch blocks","Sacroiliac joint injections","Nerve block procedures","Intrathecal drug delivery system","Vertebroplasty or kyphoplasty","Trigger point injections","Joint injections (shoulder, hip, knee)","Sympathetic blocks (celiac, stellate, lumbar)","Fluoroscopy-guided procedures"]},
-  md_neuro:{label:"Neurosurgeon (MD/DO)", group:"Physician", lip:true, references:3,
-    requiredDocs:["nv_md","dea","nv_pharmacy","board_cert","degree","residency","npi_doc","malpractice","case_log","bls","acls","cme","photo_id","badge_photo"],
-    ifHeldDocs:["pals"], optionalDocs:["fellowship"],
-    privileges:["Spinal cord stimulator implant or trial","Intrathecal drug delivery","Peripheral nerve stimulation","Laminectomy or discectomy (outpatient)","Carpal tunnel release","Vertebroplasty or kyphoplasty","Fluoroscopy-guided spine procedures","Spinal fusion (outpatient)"]},
-  md_rad:{label:"Radiologist (MD/DO)", group:"Physician", lip:true, references:3,
-    requiredDocs:["nv_md","board_cert","degree","residency","npi_doc","malpractice","case_log","bls","radiation","cme","photo_id","badge_photo"],
-    ifHeldDocs:["dea","nv_pharmacy","acls","pals"], optionalDocs:["fellowship"],
-    privileges:["Fluoroscopy interpretation","CT-guided procedures","Diagnostic imaging interpretation","Radiation safety oversight"]},
-  anesthesiologist:{label:"Anesthesiologist (MD/DO)", group:"Anesthesia", lip:true, references:3,
-    requiredDocs:["nv_md","dea","nv_pharmacy","board_cert","degree","residency","npi_doc","malpractice","case_log","bls","acls","cme","photo_id","badge_photo"],
-    ifHeldDocs:["pals"], optionalDocs:["fellowship"],
-    privileges:["General anesthesia","Monitored anesthesia care (MAC)","Regional anesthesia and nerve blocks","Airway management and intubation","Epidural and spinal anesthesia","IV sedation","Pediatric anesthesia"]},
-  crna:{label:"CRNA", group:"Anesthesia", lip:true, references:3,
-    requiredDocs:["nv_rn","nv_aprn","nbcrna","npi_doc","degree","malpractice","case_log","bls","acls","photo_id","badge_photo"],
-    ifHeldDocs:["dea","nv_pharmacy","pals"], optionalDocs:[],
-    privileges:["General anesthesia","Monitored anesthesia care (MAC)","Regional anesthesia and nerve blocks","Airway management and intubation","Epidural anesthesia","Spinal anesthesia","IV sedation"]},
-  rn:{label:"Registered nurse (RN)", group:"Nursing", lip:false, references:2,
-    requiredDocs:["nv_rn","degree","bls","acls","ce","photo_id","badge_photo"], ifHeldDocs:["pals"], optionalDocs:[],
-    privileges:["Pre-operative assessment and care","Intra-operative circulating nurse","Post-operative recovery and PACU care","IV access and medication administration","Sedation monitoring","Patient education"]},
-  don:{label:"Director of nursing (DON)", group:"Nursing", lip:false, references:3,
-    requiredDocs:["nv_rn","degree","bls","acls","ce","cv","photo_id","badge_photo"], ifHeldDocs:["pals"], optionalDocs:["admin_cert"],
-    privileges:["Pre-operative assessment and care","Intra-operative circulating nurse","Post-operative recovery and PACU care","IV access and medication administration","Sedation monitoring","Quality and infection-control oversight","Staff education and competency oversight","Nursing policy authority"]},
-  surgical_tech:{label:"Surgical technologist", group:"Allied health", lip:false, references:2,
-    requiredDocs:["cst","degree","bls","ce","photo_id","badge_photo"], ifHeldDocs:[], optionalDocs:[],
-    privileges:["Scrub role for orthopedic and spine procedures","Scrub role for pain management procedures","Sterile field maintenance","Instrument decontamination and sterilization","Equipment setup","Specimen handling and labeling"]},
-  rad_tech:{label:"Radiologic technologist", group:"Allied health", lip:false, references:2,
-    requiredDocs:["nv_rad","arrt","degree","fluoro","bls","ce","photo_id","badge_photo"], ifHeldDocs:[], optionalDocs:[],
-    privileges:["Fluoroscopy operation (C-arm)","CT operation","Radiation safety compliance","Imaging documentation and PACS","Contrast administration under physician supervision"]},
-  ma:{label:"Medical assistant", group:"Allied health", lip:false, references:2,
-    requiredDocs:["degree","bls","photo_id","badge_photo"], ifHeldDocs:[], optionalDocs:["ma_cert"],
-    privileges:["Patient check-in and vital signs","Pre-procedure documentation support","Specimen collection and labeling under supervision","Medical record maintenance","Non-sterile instrument preparation"]}
-};
-
-const IMMUNIZATIONS = [
-  {id:"hbv", label:"Hepatitis B", declinable:true, needsDate:false, hint:"Vaccine series or a positive titer. A signed declination is accepted."},
-  {id:"mmr", label:"MMR (measles, mumps, rubella)", declinable:false, needsDate:false, hint:"Two doses, a positive titer, or a physician note of contraindication."},
-  {id:"varicella", label:"Varicella", declinable:false, needsDate:false, hint:"Two doses, a positive titer, or a physician note of contraindication."},
-  {id:"tdap", label:"Tdap (tetanus, diphtheria, pertussis)", declinable:false, needsDate:false, hint:"A Tdap record, or a physician note of contraindication."},
-  {id:"flu", label:"Influenza", declinable:true, needsDate:true, dateLabel:"Date given", hint:"Vaccine dated within the past 12 months, or a signed declination."},
-  {id:"tb", label:"Tuberculosis test", declinable:false, needsDate:true, dateLabel:"Test date", hint:"A PPD skin test or IGRA blood test dated within the past 12 months. This cannot be declined."}
-];
-
-const AUTHORIZATIONS = [
-  {id:"release", title:"Release of information", text:"I authorize Summit Surgical Center and its credentialing staff to request information about my education, training, licensure, certification, facility affiliations, malpractice coverage, claims history, and disciplinary actions. I authorize the holders of that information to release it, and I release from liability anyone who provides it in good faith. This authorization stays in effect while my application or affiliation is active."},
-  {id:"accuracy", title:"Attestation of accuracy", text:"The information in this application is true, current, and complete to the best of my knowledge. I will tell the credentialing office if an answer changes before a decision is made."},
-  {id:"bylaws", title:"Bylaws and policies", text:"I agree to follow Summit Surgical Center's medical staff bylaws, rules, and policies, including quality review and standards of conduct. I can request copies from the administrator at admin@summitsurgicalnv.com before I submit."},
-  {id:"background", title:"Background and exclusion checks", text:"I consent to the checks credentialing requires, including a criminal-background check where the law allows and queries of the OIG List of Excluded Individuals/Entities and the SAM exclusion list. An unsatisfactory result can stop this application."},
-  {id:"ongoing", title:"Ongoing reporting", text:"I will notify the credentialing office promptly if my license, DEA registration, board certification, or malpractice coverage changes, or if a hospital, board, payer, or government agency investigates, restricts, or sanctions me."},
-  {id:"peer_review", title:"Peer review", text:"I will take part in peer review and quality review when Summit Surgical Center assigns it. Proceedings and records of a review committee, and testimony given to that committee, are privileged under Nevada Revised Statutes 49.117 through 49.123. NRS 49.117 defines a review committee to include an organized committee of an ambulatory surgical center that evaluates and improves the quality of care. I will not redisclose that information except as those sections allow. NRS 49.123 lists exceptions, including certain records that must be made available under NRS 629.061."},
-  {id:"hipaa", title:"Privacy of patient information", text:"I will protect patient information as required by HIPAA and by the facility's privacy policies, and I will report a suspected breach to the facility. Immunization information in this application is about me and is used for infection control and accreditation."}
-];
-
-const ESIGN_HTML = "<p>By checking this box I agree to sign this application electronically, as allowed by the federal Electronic Signatures in Global and National Commerce Act (ESIGN), 15 U.S.C. § 7001 and following, and by Nevada's Uniform Electronic Transactions Act, NRS Chapter 719.</p><ul><li>Typing my full legal name and activating Sign is my signature. It has the same effect as signing on paper.</li><li>The date and time are recorded at the moment I sign and are stored with the application.</li><li>I can withdraw this consent before submitting by emailing admin@summitsurgicalnv.com and asking for a paper application.</li><li>I need a current web browser, a way to upload PDF, JPEG, or PNG files, and an email address where the facility can reach me.</li><li>I can print or save the confirmation page.</li></ul>";
-
-const S = {
-  step:0, role:"", personal:{}, privileges:[], privacyAcceptedAt:"", esignAcceptedAt:"",
-  immChoice:{}, immFiles:{}, immDecl:{}, immDates:{}, held:{}, docFiles:{}, docNumbers:{}, docExp:{},
-  references:[], authSigs:{}, caqh:{number:"", attestDate:"", file:null}, attestation:null,
-  drafts:{}, honeypot:"", errors:[], submitting:false, submitted:false, partial:false, result:null,
-  clientId:(window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("id-" + Date.now())
-};
-
-function esc(value){return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[ch]));}
-function reqMark(){return ' <span class="req" aria-hidden="true">*</span><span class="visually-hidden"> required</span>';}
-function todayISO(){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
-function shiftISO(iso, months, days){
-  const [y,m,d] = iso.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  if (months){
-    const day = date.getUTCDate();
-    date.setUTCDate(1);
-    date.setUTCMonth(date.getUTCMonth() + months);
-    const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-    date.setUTCDate(Math.min(day, last));
-  }
-  if (days) date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
+const FACILITY = "admin@summitsurgicalnv.com";
+const S = { step:0, applicationType:"", role:"", personal:{}, schools:{}, privileges:[], actions:{}, otherProcedures:"",
+  firstAssist:{appointmentType:"", supervisingPhysician:"", tasks:[], surgeons:[{name:"", procedures:""}]},
+  resignation:{effectiveDate:"", scope:"all", privileges:[], reason:"", acknowledged:false},
+  currentProviderName:"", currentProviderEmail:"", changesSince:"", reason:"", specimenChanged:false, bylawsRead:false,
+  privacyAcceptedAt:"", docFiles:{}, docMeta:{}, imm:{}, references:[], questions:{}, signatures:{},
+  caqh:{number:"", attestDate:""}, drafts:{}, honeypot:"", errors:[], result:null, clientId:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())) };
+function esc(v){return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function role(){return SUMMIT_CONFIG.roles[S.role] || null;}
+function flags(){
+  const spec = role() || {fluoroPrivileges:[]};
+  const added = Object.keys(S.actions).filter(name => S.actions[name] === "add");
+  const fluoroNames = spec.fluoroPrivileges || [];
+  const requestedFluoro = S.privileges.some(name => fluoroNames.indexOf(name) !== -1);
+  const addedFluoro = added.some(name => fluoroNames.indexOf(name) !== -1);
+  return { fluoro: S.applicationType === "change" ? false : requestedFluoro, addedPrivileges: added, addedFluoro: addedFluoro, specimenChanged: !!S.specimenChanged };
 }
-function formatStamp(iso){
-  try {
-    return new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"}).format(new Date(iso));
-  } catch (err) { return iso; }
-}
-function getPath(path){return path.split(".").reduce((obj, key) => (obj == null ? undefined : obj[key]), S);}
-function setPath(path, value){
-  const parts = path.split(".");
-  let obj = S;
-  for (let i = 0; i < parts.length - 1; i++){
-    const key = parts[i];
-    if (obj[key] == null) obj[key] = /^\d+$/.test(parts[i + 1]) ? [] : {};
-    obj = obj[key];
-  }
-  obj[parts[parts.length - 1]] = value;
-}
-function syncBinds(){
-  document.querySelectorAll("[data-bind]").forEach(el => {
-    if (el.type === "radio"){ if (el.checked) setPath(el.dataset.bind, el.value); return; }
-    if (el.type === "checkbox" || el.type === "file") return;
-    setPath(el.dataset.bind, el.value);
-  });
-}
-function roleSpec(){return ROLE[S.role] || null;}
-function isLip(){return !!(roleSpec() && roleSpec().lip);}
-function privilegesNeedFluoro(list){return (list || []).some(item => /fluoro|vertebroplasty|kyphoplasty/i.test(item));}
-function degreeHint(role){
-  if (role === "crna") return "Diploma from your nurse anesthesia program.";
-  if (role === "rn" || role === "don") return "Nursing degree diploma.";
-  if (role === "surgical_tech") return "Surgical technology program diploma or certificate.";
-  if (role === "rad_tech") return "Radiologic technology program diploma.";
-  if (role === "ma") return "Medical assistant program diploma or certificate.";
-  return "Medical school diploma.";
-}
-function boardHint(role){
-  if (role === "md_pain") return "Board certification in pain medicine or anesthesiology, or a letter of board eligibility.";
-  if (role === "md_neuro") return "Board certification in neurological surgery, or a letter of board eligibility.";
-  if (role === "md_rad") return "Board certification in radiology, or a letter of board eligibility.";
-  return "Board certification in anesthesiology, or a letter of board eligibility.";
-}
-function documentsFor(role){
-  const spec = ROLE[role];
-  if (!spec) return [];
-  const out = [];
-  const push = (id, flags) => {
-    const doc = Object.assign({id}, DOC[id], flags);
-    if (id === "degree") doc.hint = degreeHint(role);
-    if (id === "board_cert") doc.hint = boardHint(role);
-    out.push(doc);
-  };
-  spec.requiredDocs.forEach(id => push(id, {required:true}));
-  if (role === "md_neuro" && privilegesNeedFluoro(S.privileges)) push("fluoro", {required:true});
-  spec.ifHeldDocs.forEach(id => push(id, {ifHeld:true}));
-  spec.optionalDocs.forEach(id => push(id, {required:false}));
+function req(){ return S.role && S.applicationType ? requirementsFor(S.role, S.applicationType, flags()) : null; }
+function steps(){
+  const r = req();
+  const out = [{id:"start", label:"Start"},{id:"role", label:"Role"},{id:"profile", label:"Profile"}];
+  if (!S.applicationType) return out.concat([{id:"review", label:"Review"}]);
+  if (S.applicationType === "resignation") return out.concat([{id:"resign", label:"Resignation"},{id:"review", label:"Review"}]);
+  if (S.applicationType === "document_update") return out.concat([{id:"documents", label:"Documents"},{id:"review", label:"Review"}]);
+  if (!r || r.error) return out.concat([{id:"review", label:"Review"}]);
+  if (r.privilegeMode === "request" || r.privilegeMode === "add-remove") out.push({id:"privileges", label:"Privileges"});
+  if (r.showJob) out.push({id:"job", label:"Job description"});
+  if (r.fluoro) out.push({id:"fluoro", label:"Fluoroscopy"});
+  if (r.immunizations.length) out.push({id:"immunizations", label:"Immunizations"});
+  if (r.documents.length || r.references) out.push({id:"documents", label:"Documents"});
+  if (r.questionnaire) out.push({id:"questionnaire", label:"Health"});
+  out.push({id:"agreements", label:"Signatures"});
+  if (r.specimen) out.push({id:"specimen", label:"Specimen"});
+  if (r.caqh) out.push({id:"caqh", label:"CAQH"});
+  out.push({id:"review", label:"Review"});
   return out;
 }
-function ensureRefs(){
-  const spec = roleSpec();
-  if (!spec) return;
-  while (S.references.length < spec.references) S.references.push({name:"",credentials:"",organization:"",phone:"",email:"",relationship:"",yearsKnown:""});
-  if (S.references.length > spec.references) S.references.length = spec.references;
+function todayISO(){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
+function shift(iso, months, days){const [y,m,d]=iso.split("-").map(Number); const dt=new Date(Date.UTC(y,m-1,d)); if(months){const day=dt.getUTCDate(); dt.setUTCDate(1); dt.setUTCMonth(dt.getUTCMonth()+months); dt.setUTCDate(Math.min(day, new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth()+1, 0)).getUTCDate()));} if(days) dt.setUTCDate(dt.getUTCDate()+days); return dt.toISOString().slice(0,10);}
+function nameCovers(signed){const hay=String(signed||"").toLowerCase(); const a=String(S.personal.firstName||"").trim().toLowerCase(); const b=String(S.personal.lastName||"").trim().toLowerCase(); return !!a && !!b && hay.includes(a) && hay.includes(b);}
+function getPath(path){return path.split(".").reduce((obj, key) => obj == null ? undefined : obj[key], S);}
+function field(id, label, opts){
+  opts = opts || {};
+  const val = opts.value != null ? opts.value : (opts.bind ? (getPath(opts.bind) || "") : (S.personal[id] || S[id] || ""));
+  const bind = opts.bind || "";
+  const type = opts.type || "text";
+  const control = type === "textarea" ? `<textarea id="${id}" ${bind?'data-bind="'+bind+'"':''} rows="3">${esc(val)}</textarea>` : `<input id="${id}" ${bind?'data-bind="'+bind+'"':''} type="${type}" value="${esc(val)}" ${opts.min?`min="${opts.min}"`:""} ${opts.max?`max="${opts.max}"`:""}>`;
+  return `<div class="${opts.full?"full":""}"><label for="${id}">${esc(label)}${opts.required?' <span aria-hidden="true">*</span><span class="visually-hidden"> required</span>':""}</label>${opts.hint?`<p class="hint" id="${id}-hint">${esc(opts.hint)}</p>`:""}${control}</div>`;
 }
-function resetRole(id){
-  S.role = id;
-  S.privileges = [];
-  S.immChoice = {}; S.immFiles = {}; S.immDecl = {}; S.immDates = {};
-  S.held = {}; S.docFiles = {}; S.docNumbers = {}; S.docExp = {};
-  S.references = []; S.authSigs = {}; S.attestation = null;
-  S.caqh = {number:"", attestDate:"", file:null};
-  ensureRefs();
+function errors(){return S.errors.length ? `<div class="error" id="error-summary" role="alert" tabindex="-1"><strong>Please fix the following.</strong><ul>${S.errors.map(e=>`<li>${esc(e.message||e)}</li>`).join("")}</ul></div>` : "";}
+function buttons(label){return `<div class="row">${S.step?`<button class="btn" type="button" data-action="back">Back</button>`:`<span></span>`}<button class="btn primary" type="submit">${label||"Continue"}</button></div>`;}
+function shell(title, lede, body, submit){return `<form class="card" data-step="${steps()[S.step].id}" novalidate><h2 id="step-title" tabindex="-1">${esc(title)}</h2><p class="muted">${lede}</p>${errors()}${body}${buttons(submit)}</form>`;}
+function padHtml(id){return `<canvas class="sig" id="pad-${id}" width="640" height="160" aria-label="Draw your signature"></canvas><p><button class="btn" type="button" data-action="clear-pad" data-id="${id}">Clear drawing</button></p>`;}
+function signed(sig){return sig && sig.signedAt ? `<p class="ok">Signed by <strong>${esc(sig.signedBy)}</strong> <time datetime="${esc(sig.signedAt)}">${esc(sig.signedAt)}</time></p><p><button class="btn" type="button" data-action="clear-sig" data-id="${sig.id||""}">Sign again</button></p>` : "";}
+function signBlock(id, heading, text){
+  const sig = S.signatures[id];
+  if (sig) return `<section><h3>${esc(heading)}</h3>${text}<p class="ok">Signed by <strong>${esc(sig.signedBy)}</strong> at <time datetime="${esc(sig.signedAt)}">${esc(sig.signedAt)}</time>. A copy of the drawing is kept with the application. The server records that the applicant IP address is not available from this web app.</p><p><button class="btn" type="button" data-action="clear-sig" data-id="${id}">Sign again</button></p></section>`;
+  return `<section><h3>${esc(heading)}</h3>${text}<label for="name-${id}">Type your full legal name</label><input id="name-${id}" data-bind="drafts.${id}" value="${esc(S.drafts[id]||"")}" autocomplete="name">${padHtml(id)}<p><button class="btn primary" type="button" data-action="sign" data-id="${id}">Sign ${esc(heading)}</button></p></section>`;
 }
-function digits(value){return String(value || "").replace(/\D/g, "");}
-function emailOk(value){return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(String(value || "").trim());}
-function npiOk(npi){
-  if (!/^\d{10}$/.test(npi)) return false;
-  const digits = ("80840" + npi).split("");
-  let sum = 0, alt = false;
-  for (let i = digits.length - 1; i >= 0; i--){
-    let n = Number(digits[i]);
-    if (alt){ n *= 2; if (n > 9) n -= 9; }
-    sum += n; alt = !alt;
-  }
-  return sum % 10 === 0;
-}
-function deaOk(value){
-  const match = /^[A-Z]{2}(\d)(\d)(\d)(\d)(\d)(\d)(\d)$/.exec(String(value || "").toUpperCase().replace(/[\s-]/g, ""));
-  if (!match) return false;
-  const total = Number(match[1]) + Number(match[3]) + Number(match[5]) + 2 * (Number(match[2]) + Number(match[4]) + Number(match[6]));
-  return String(total).slice(-1) === match[7];
-}
-function nameCovers(signed){
-  const hay = String(signed || "").toLowerCase();
-  const first = String(S.personal.firstName || "").trim().toLowerCase();
-  const last = String(S.personal.lastName || "").trim().toLowerCase();
-  return !!first && !!last && hay.includes(first) && hay.includes(last);
-}
-function moneyOk(value, minimum){
-  const n = Number(String(value || "").replace(/[$,\s]/g, ""));
-  return Number.isFinite(n) && n >= minimum;
-}
-function totalBytes(){
-  let n = 0;
-  Object.values(S.docFiles).forEach(list => list.forEach(file => { n += file.size; }));
-  Object.values(S.immFiles).forEach(list => list.forEach(file => { n += file.size; }));
-  if (S.caqh.file) n += S.caqh.file.size;
-  return n;
-}
-function extOf(name){const m = /\.([A-Za-z0-9]+)$/.exec(name || ""); return m ? m[1].toLowerCase() : "";}
-async function sniffFile(file){
-  const buf = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-  if (buf.length >= 4 && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46) return "application/pdf";
-  if (buf.length >= 3 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return "image/jpeg";
-  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return "image/png";
-  return "";
-}
-async function validateClientFile(file, imageOnly){
-  if (!file || file.size <= 0) return "That file is empty.";
-  if (file.size > MAX_FILE_BYTES) return file.name + " is larger than 4 MB.";
-  const sniffed = await sniffFile(file);
-  const expected = {pdf:"application/pdf", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg"}[extOf(file.name)];
-  if (!sniffed || sniffed !== expected) return file.name + " must be a PDF, JPEG, or PNG, and the contents must match the file name.";
-  if (imageOnly && sniffed === "application/pdf") return "The badge photo must be a JPEG or PNG.";
-  return "";
-}
-function errorSummary(){
-  if (!S.errors.length) return "";
-  const items = S.errors.map(item => "<li>" + esc(item.message) + "</li>").join("");
-  return '<div id="error-summary" class="alert danger" role="alert" tabindex="-1"><p><strong>Please fix the following.</strong></p><ul>' + items + "</ul></div>";
-}
-function inputBlock(opts){
-  const id = opts.id;
-  const value = opts.value != null ? opts.value : (opts.bind ? (getPath(opts.bind) || "") : "");
-  const err = S.errors.find(item => item.id === id);
-  const described = [];
-  if (opts.hint) described.push(id + "-hint");
-  if (err) described.push(id + "-err");
-  const attrs = [
-    'id="' + id + '"', 'name="' + id + '"',
-    opts.required ? 'aria-required="true"' : "",
-    described.length ? 'aria-describedby="' + described.join(" ") + '"' : "",
-    err ? 'aria-invalid="true"' : "",
-    opts.bind ? 'data-bind="' + esc(opts.bind) + '"' : "",
-    opts.render ? 'data-render="1"' : "",
-    opts.autocomplete ? 'autocomplete="' + esc(opts.autocomplete) + '"' : "",
-    opts.spellcheck === false ? 'spellcheck="false"' : "",
-    opts.inputmode ? 'inputmode="' + esc(opts.inputmode) + '"' : "",
-    opts.min ? 'min="' + esc(opts.min) + '"' : "",
-    opts.max ? 'max="' + esc(opts.max) + '"' : "",
-    opts.maxlength ? 'maxlength="' + opts.maxlength + '"' : ""
-  ].filter(Boolean).join(" ");
-  let control;
-  if (opts.type === "select"){
-    const options = opts.options.map(o => '<option value="' + esc(o.value) + '"' + (String(o.value) === String(value) ? " selected" : "") + ">" + esc(o.label) + "</option>").join("");
-    control = "<select " + attrs + ">" + options + "</select>";
-  } else if (opts.type === "textarea"){
-    control = "<textarea " + attrs + ' rows="' + (opts.rows || 3) + '">' + esc(value) + "</textarea>";
-  } else {
-    control = '<input type="' + (opts.type || "text") + '" ' + attrs + ' value="' + esc(value) + '">';
-  }
-  return '<div class="form-row' + (opts.full ? " full" : "") + '"><label for="' + id + '">' + esc(opts.label) + (opts.required ? reqMark() : "") + "</label>" +
-    (opts.hint ? '<p class="hint" id="' + id + '-hint">' + esc(opts.hint) + "</p>" : "") + control +
-    (err ? '<p class="field-error" id="' + id + '-err">' + esc(err.message) + "</p>" : "") + "</div>";
-}
-function buttons(opts){
-  const back = opts.back === false ? "" : '<button type="button" class="btn" data-action="back">Back</button>';
-  const label = opts.submit ? "Submit application" : (opts.nextLabel || "Continue");
-  return '<div class="btn-row">' + back + '<button type="submit" class="btn primary">' + label + "</button></div>";
-}
-function shell(title, lede, body, action){
-  return '<form data-action="' + (action || "next") + '" novalidate><div class="card"><div class="sec-head"><h2 id="step-title" tabindex="-1">' + esc(title) + "</h2><p>" + lede + "</p></div>" + errorSummary() + body + "</div></form>";
-}
-function signedLine(sig){
-  if (!sig) return "";
-  return '<p class="sig-confirm">Signed by <strong>' + esc(sig.signedBy) + '</strong> on <time datetime="' + esc(sig.signedAt) + '">' + esc(formatStamp(sig.signedAt)) + "</time></p>";
-}
-function esignBlock(){
-  const checked = S.esignAcceptedAt ? " checked" : "";
-  const when = S.esignAcceptedAt ? '<p class="sig-confirm">Consent recorded <time datetime="' + esc(S.esignAcceptedAt) + '">' + esc(formatStamp(S.esignAcceptedAt)) + "</time>.</p>" : "";
-  return '<section class="auth-card" aria-labelledby="esign-title"><h3 id="esign-title">Electronic signature consent</h3>' + ESIGN_HTML +
-    '<label class="choice-card"><input id="esign" name="esign" type="checkbox"' + checked + "> I agree to sign this application electronically.</label>" + when + "</section>";
-}
-function fileChips(kind, id, files){
-  if (!files || !files.length) return '<p class="doc-status">No file attached yet</p>';
-  const items = files.map((file, index) => '<li class="file-chip"><span>' + esc(file.name) + '</span><button type="button" data-action="remove-file" data-kind="' + kind + '" data-id="' + esc(id) + '" data-index="' + index + '" aria-label="Remove ' + esc(file.name) + '">Remove</button></li>').join("");
-  return '<p class="doc-status">' + files.length + " file" + (files.length === 1 ? "" : "s") + ' attached</p><ul class="file-list">' + items + "</ul>";
-}
-function uploadHtml(inputId, kind, docId, label, imageOnly){
-  const accept = imageOnly ? ".jpg,.jpeg,.png,image/jpeg,image/png" : ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
-  return '<label class="upload-area" for="' + inputId + '"><span class="visually-hidden">' + esc(label) + ' file</span><span>Upload ' + (imageOnly ? "a JPEG or PNG" : "PDF, JPEG, or PNG") + '</span><input class="file-input" id="' + inputId + '" type="file"' + (imageOnly ? "" : " multiple") + ' accept="' + accept + '" data-file="' + kind + '" data-doc="' + esc(docId) + '"></label>';
-}
-function declinationText(imm){
-  if (imm.id === "flu") return "I decline the influenza vaccine. I understand that declining it can increase my risk of influenza and that the facility may set masking or other conditions during flu season.";
-  return "I decline hepatitis B vaccination. I understand that I may be at risk of acquiring hepatitis B. If I later want the vaccine, I can ask the facility to provide it.";
-}
+const ESIGN = "<p>I agree to sign electronically under the ESIGN Act, 15 U.S.C. § 7001 and following, and Nevada's Uniform Electronic Transactions Act, NRS Chapter 719. Typing my name and drawing my signature is my signature. The time is recorded when I sign. I can ask for a paper application at "+FACILITY+" before I submit. I can print the confirmation page.</p>";
+const RELEASE = "<p>I authorize Summit Surgical Center to obtain and review information about my education, training, licensure, competence, ethics, malpractice coverage, claims, and disciplinary history, and I consent to interviews for that purpose. A photocopy or electronic copy of this authorization is as valid as the original. I agree to abide by Summit's bylaws, rules, and policies. I understand that an initial applicant has no right to a hearing or appeal if credentials are denied because the application is incomplete. I will report a change in license, privileges, coverage, or an investigation within the time the bylaws require.</p>";
+const MEDICARE = "<p>I acknowledge that Medicare payment to providers is conditioned on claims and the documentation supporting them being accurate, and that falsifying information related to Medicare can result in federal fines and imprisonment.</p>";
+const PROVIDER = "<p>I hold an unrestricted Nevada license for this role. I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to practice safely. I will notify Summit in writing within 10 business days of any change to these statements.</p>";
+const STAFF_PROVIDER = "<p>I have not been convicted of a felony. I am not excluded from a federal health care program. I do not have a health condition that impairs my ability to do this work safely. I will notify Summit in writing within 10 business days of any change to these statements.</p>";
+function bylawsLink(){const real=/^https?:\/\//.test(BYLAWS_URL); return `<p><a href="${real?esc(BYLAWS_URL):"mailto:"+FACILITY+"?subject=Medical%20Staff%20Bylaws"}">Read the Medical Staff Bylaws</a>${real?"":" The bylaws address is not configured yet. Request a copy before you confirm that you have read them."}</p><label class="choice"><input id="bylaws-read" type="checkbox" ${S.bylawsRead?"checked":""}> I have read the Medical Staff Bylaws.</label>`;}
 
-function renderIntro(){
-  const checked = S.privacyAcceptedAt ? " checked" : "";
-  const when = S.privacyAcceptedAt ? '<p class="sig-confirm">Privacy notice acknowledged <time datetime="' + esc(S.privacyAcceptedAt) + '">' + esc(formatStamp(S.privacyAcceptedAt)) + "</time>.</p>" : "";
-  const prep = ["Government photo ID and a badge photo","Current licenses and certifications","Malpractice face sheet, if you carry your own policy, showing at least $1,000,000 per occurrence and $3,000,000 aggregate","BLS and ACLS cards, and PALS if you hold it","Immunization records for hepatitis B, MMR, varicella, Tdap, and influenza, plus a tuberculosis test from the past 12 months","A 24-month case log if you are a physician or CRNA","Contact details for professional references. The facility contacts them. Do not bring letters.","CAQH re-attestation from the past 30 days if you are a physician or CRNA","Your date of birth, for practitioner matching. This application does not ask for a Social Security number."];
-  return shell("Apply for credentialing", "Medicare-certified, AAAHC-accredited ambulatory surgery center. Plan on 20 to 35 minutes. Nothing is saved until you submit.",
-    '<h3>Have these ready</h3><ul>' + prep.map(item => "<li>" + item + "</li>").join("") + "</ul>" +
-    '<section aria-labelledby="privacy-title"><h3 id="privacy-title">Privacy notice</h3>' +
-    "<p>Summit Surgical Center, 3820 S Hualapai Way, Las Vegas, NV 89147, collects this application so its credentialing staff, medical staff committee, and governing body can decide privileges or employment. The administrator is Stephanie Holmstrom, " + FACILITY_EMAIL + ".</p>" +
-    "<p>The application asks for your name and mailing address, date of birth, licensure, training, the privileges you request, malpractice information, immunization and tuberculosis records, reference contacts, uploaded documents, and the name and time of each electronic signature. It does not ask for a Social Security number.</p>" +
-    "<p>Date of birth is required because practitioner queries to the National Practitioner Data Bank are matched on name and date of birth. It is also used for exclusion checks. A Social Security number is not required for that matching, so it is not collected.</p>" +
-    "<p>When you submit, the browser sends the application over HTTPS to a private Google Apps Script web app in the facility's account. The script saves uploads in a Drive folder that is not shared publicly, adds a row to a private spreadsheet, and emails the credentialing office. This page does not use advertising or analytics trackers and does not send the application anywhere else.</p>" +
-    "<p>Access is limited to the administrator and the credentialing and medical staff leaders who need it. The information is not sold and is not used for marketing. It is kept for the period required by the facility's retention policy, Medicare participation, and Nevada facility requirements.</p>" +
-    "<p>After you apply, evaluations written by a review committee are privileged under NRS 49.117 through 49.123, which covers an organized committee of an ambulatory surgical center. That privilege has exceptions in NRS 49.123. Keeping this application in a private folder is also facility policy. You can stop before submitting and nothing will be stored. For a paper application or a question, email " + FACILITY_EMAIL + ".</p>" +
-    '<label class="choice-card"><input id="privacy-ack" name="privacy-ack" type="checkbox"' + checked + "> I have read the privacy notice.</label>" + when + "</section>" +
-    buttons({back:false, nextLabel:"Begin application"}));
+function renderStart(){
+  const types = SUMMIT_CONFIG.applicationTypes.map(t => `<label class="choice"><input type="radio" name="applicationType" value="${t.id}" ${S.applicationType===t.id?"checked":""}> ${esc(t.label)}</label>`).join("");
+  return shell("Apply for credentialing", "Choose the application type first. The questions and documents that follow depend on it. Nothing is stored until you submit.",
+    `<fieldset><legend>Application type</legend>${types}</fieldset><h3>Privacy notice</h3><p>Summit Surgical Center collects this application for credentialing. Date of birth is used to match National Practitioner Data Bank queries. A Social Security number is not collected. Submissions are sent over HTTPS to a private Apps Script, stored in a Drive folder that is not shared beyond its owner, and recorded in a private spreadsheet. This page has no advertising or analytics trackers. Peer-review materials created after you apply are privileged under NRS 49.117 through 49.123, which include a review committee of an ambulatory surgical center.</p><label class="choice"><input id="privacy-ack" type="checkbox" ${S.privacyAcceptedAt?"checked":""}> I have read the privacy notice.</label>`, "Begin");
 }
 function renderRole(){
-  const groups = ["Physician","Anesthesia","Nursing","Allied health"];
-  const body = groups.map(group => {
-    const cards = Object.keys(ROLE).filter(id => ROLE[id].group === group).map(id =>
-      '<label class="choice-card"><input type="radio" name="role" value="' + id + '"' + (S.role === id ? " checked" : "") + "> " + esc(ROLE[id].label) + "</label>").join("");
-    return "<fieldset><legend>" + group + "</legend>" + cards + "</fieldset>";
-  }).join("");
-  return shell("Select your role", "The role sets the privileges, documents, and reference count.", body + buttons({}));
+  const order = ["Physician","Anesthesia","Allied health","Nursing"];
+  const body = order.map(group => `<fieldset><legend>${group}</legend>${Object.keys(SUMMIT_CONFIG.roles).filter(id => SUMMIT_CONFIG.roles[id].group===group).map(id => `<label class="choice"><input type="radio" name="role" value="${id}" ${S.role===id?"checked":""}> ${esc(SUMMIT_CONFIG.roles[id].label)}</label>`).join("")}</fieldset>`).join("");
+  return shell("Select your role", "Your role is the specialty. It chooses the privilege form and the documents.", body);
 }
-function renderPersonal(){
-  const lip = isLip();
-  const today = todayISO();
-  const fields = [
-    inputBlock({id:"firstName", label:"Legal first name", required:true, bind:"personal.firstName", autocomplete:"given-name"}),
-    inputBlock({id:"middleName", label:"Middle name", bind:"personal.middleName", autocomplete:"additional-name", hint:"Leave blank if you have no middle name."}),
-    inputBlock({id:"lastName", label:"Legal last name", required:true, bind:"personal.lastName", autocomplete:"family-name"}),
-    inputBlock({id:"credentials", label:"Credentials", required:true, bind:"personal.credentials", hint:"For example MD, DO, CRNA, or RN."}),
-    inputBlock({id:"email", label:"Email", type:"email", required:true, bind:"personal.email", autocomplete:"email", spellcheck:false}),
-    inputBlock({id:"phone", label:"Phone", type:"tel", required:true, bind:"personal.phone", autocomplete:"tel"}),
-    inputBlock({id:"dob", label:"Date of birth", type:"date", required:true, bind:"personal.dob", autocomplete:"bday", min:shiftISO(today, -1200, 0), max:shiftISO(today, -216, 0), hint:"Used to match National Practitioner Data Bank queries and exclusion checks. This form does not collect a Social Security number."}),
-    inputBlock({id:"address", label:"Mailing address", required:true, full:true, bind:"personal.address", autocomplete:"street-address", hint:"Where credentialing correspondence should be sent."}),
-    inputBlock({id:"city", label:"City", required:true, bind:"personal.city", autocomplete:"address-level2"}),
-    inputBlock({id:"state", label:"State", type:"select", required:true, bind:"personal.state", autocomplete:"address-level1", options:[{value:"", label:"Select a state"}].concat(Object.keys(STATE_NAMES).map(code => ({value:code, label:STATE_NAMES[code]})))}),
-    inputBlock({id:"zip", label:"ZIP code", required:true, bind:"personal.zip", autocomplete:"postal-code", inputmode:"numeric", maxlength:10}),
-    inputBlock({id:"practice", label:"Practice or employer", bind:"personal.practice", autocomplete:"organization", full:true}),
-    inputBlock({id:"specialty", label:"Specialty", required:true, bind:"personal.specialty", full:true}),
-    inputBlock({id:"npi", label:"NPI", required:lip, bind:"personal.npi", inputmode:"numeric", maxlength:10, spellcheck:false, hint:lip ? "10-digit National Provider Identifier. Required for physicians and CRNAs." : "Leave blank if you do not have an NPI."})
-  ];
-  let malpractice = "";
-  if (lip){
-    malpractice = '<h3>Malpractice coverage</h3><div class="form-grid">' +
-      inputBlock({id:"malpracticeCarrier", label:"Carrier", required:true, bind:"personal.malpracticeCarrier"}) +
-      inputBlock({id:"malpracticePolicy", label:"Policy number", required:true, bind:"personal.malpracticePolicy", spellcheck:false}) +
-      inputBlock({id:"malpracticeExp", label:"Policy expiration", type:"date", required:true, bind:"personal.malpracticeExp", min:today}) +
-      inputBlock({id:"malpracticePerOccurrence", label:"Per-occurrence limit in dollars", required:true, bind:"personal.malpracticePerOccurrence", inputmode:"numeric", hint:"At least 1000000."}) +
-      inputBlock({id:"malpracticeAggregate", label:"Aggregate limit in dollars", required:true, bind:"personal.malpracticeAggregate", inputmode:"numeric", full:true, hint:"At least 3000000."}) +
-      "</div>";
-  }
-  const adverseYes = S.personal.adverse === "Yes";
-  return shell("Applicant profile", "Use the name on your license.",
-    '<div class="form-grid">' + fields.join("") + inputBlock({id:"gaps", label:"Employment or training gaps in the past five years", type:"textarea", required:true, full:true, bind:"personal.gaps", hint:'List any gap of 30 days or more, or enter None.'}) + "</div>" +
-    '<fieldset><legend>Privileges, investigations, or malpractice claims ' + reqMark() + '</legend><p class="hint" id="adverse-hint">Have you had privileges denied, suspended, or revoked, or do you have a pending investigation or malpractice claim?</p>' +
-    '<label class="choice-card"><input type="radio" name="adverse" value="No" data-bind="personal.adverse" data-render="1"' + (S.personal.adverse === "No" ? " checked" : "") + ' aria-describedby="adverse-hint"> No</label>' +
-    '<label class="choice-card"><input type="radio" name="adverse" value="Yes" data-bind="personal.adverse" data-render="1"' + (adverseYes ? " checked" : "") + ' aria-describedby="adverse-hint"> Yes</label>' +
-    (adverseYes ? inputBlock({id:"adverseDetail", label:"Describe the event", type:"textarea", required:true, bind:"personal.adverseDetail", hint:"Include dates, the facility or payer, and the resolution."}) : "") +
-    "</fieldset>" + malpractice + buttons({}));
+function renderProfile(){
+  const r = req();
+  const spec = role();
+  let extra = "";
+  if (r && r.providerOnFile) extra += field("currentProviderName","Name currently on file at Summit",{required:true, bind:"currentProviderName"}) + field("currentProviderEmail","Email currently on file at Summit",{required:true, bind:"currentProviderEmail", type:"email"});
+  if (r && (S.applicationType==="initial" || S.applicationType==="reappointment")) extra += field("address","Mailing address",{required:true, full:true, bind:"personal.address"}) + field("city","City",{required:true, bind:"personal.city"}) + `<div><label for="state">State</label><select id="state" data-bind="personal.state">${["<option value=''>Select</option>"].concat(Object.keys({NV:1,CA:1,AZ:1,UT:1,AL:1,AK:1,AR:1,CO:1,CT:1,DE:1,DC:1,FL:1,GA:1,HI:1,ID:1,IL:1,IN:1,IA:1,KS:1,KY:1,LA:1,ME:1,MD:1,MA:1,MI:1,MN:1,MS:1,MO:1,MT:1,NE:1,NH:1,NJ:1,NM:1,NY:1,NC:1,ND:1,OH:1,OK:1,OR:1,PA:1,RI:1,SC:1,SD:1,TN:1,TX:1,VT:1,VA:1,WA:1,WV:1,WI:1,WY:1}).map(code=>`<option ${S.personal.state===code?"selected":""}>${code}</option>`)).join("")}</select></div>` + field("zip","ZIP code",{required:true, bind:"personal.zip"});
+  if (spec && spec.npiRequired) extra += field("npi","NPI",{required:true, bind:"personal.npi", hint:"10-digit National Provider Identifier."});
+  if (S.applicationType==="initial") extra += field("gaps","Gaps longer than 6 months",{required:true, type:"textarea", full:true, bind:"personal.gaps", hint:"Describe any gap longer than 6 months in the past five years, or enter None."});
+  if (r && r.changesSince) extra += field("changesSince","Changes since last appointment",{required:true, type:"textarea", full:true, bind:"changesSince"});
+  if (r && r.emergency) extra += `<h3>Emergency contact</h3>` + field("emergencyName","Emergency contact name",{required:true, bind:"personal.emergencyName"}) + field("emergencyRelationship","Relationship",{required:true, bind:"personal.emergencyRelationship"}) + field("emergencyPhone","Emergency phone",{required:true, bind:"personal.emergencyPhone", type:"tel"});
+  if (r && r.schools && spec) extra += spec.schools.map(school => field("school-"+school.id, school.label, {required:true, bind:"schools."+school.id+".name"}) + field("year-"+school.id, school.label+" year finished", {required:true, bind:"schools."+school.id+".year"})).join("");
+  const needsMal = r && r.documents.some(d => d.id==="malpractice" && d.mode==="required") && (S.applicationType==="initial" || S.applicationType==="reappointment");
+  if (needsMal) extra += `<h3>Malpractice coverage</h3>` + field("malpracticeCarrier","Carrier",{required:true, bind:"personal.malpracticeCarrier"}) + field("malpracticePolicy","Policy number",{required:true, bind:"personal.malpracticePolicy"}) + field("malpracticeExp","Expiration",{required:true, type:"date", bind:"personal.malpracticeExp", min:todayISO()}) + field("malpracticePerOccurrence","Per-occurrence limit",{required:true, bind:"personal.malpracticePerOccurrence", hint:"At least 1000000."}) + field("malpracticeAggregate","Aggregate limit",{required:true, bind:"personal.malpracticeAggregate", hint:"At least 3000000."});
+  if (S.applicationType==="reappointment") extra += `<label class="choice"><input id="specimen-changed" type="checkbox" ${S.specimenChanged?"checked":""}> My signature specimen has changed since my last appointment.</label>`;
+  return shell("Applicant profile", "Use your legal name. Specialty comes from the role you selected.", `<div class="grid">${field("firstName","Legal first name",{required:true, bind:"personal.firstName"})}${field("middleName","Middle name",{bind:"personal.middleName"})}${field("lastName","Legal last name",{required:true, bind:"personal.lastName"})}${field("credentials","Credentials",{required:true, bind:"personal.credentials"})}${field("email","Email",{required:true, type:"email", bind:"personal.email"})}${field("phone","Phone",{required:true, type:"tel", bind:"personal.phone"})}${field("dob","Date of birth",{required:true, type:"date", bind:"personal.dob", max:shift(todayISO(),-216,0), hint:"Used for practitioner matching. This form does not collect a Social Security number."})}${field("otherNames","Other names",{bind:"personal.otherNames", hint:"Optional. Used on the NPDB worksheet if you enter any."})}<div><label for="gender">Sex, optional</label><select id="gender" data-bind="personal.gender"><option value="">Not provided</option>${["Female","Male","Nonbinary","Prefer not to answer"].map(g=>`<option ${S.personal.gender===g?"selected":""}>${g}</option>`).join("")}</select><p class="hint">Optional. Included on the NPDB worksheet only when you answer.</p></div>${extra}</div>`);
 }
+function privilegeHeading(){const map={pain:"Pain Management privileges", anesthesia:"Anesthesiology privileges", crna:"CRNA privileges", neuro:"Neurosurgery privileges", first_assist:"Surgical First Assist privileges"}; return map[role().privilegeForm];}
 function renderPrivileges(){
-  const list = roleSpec() ? roleSpec().privileges : [];
-  const items = list.map((item, index) => '<label class="priv-item"><input type="checkbox" name="privilege" value="' + index + '"' + (S.privileges.includes(item) ? " checked" : "") + "> <span>" + esc(item) + "</span></label>").join("");
-  return shell("Privileges requested", "Request only privileges for which you can show training and current competence.",
-    '<p id="priv-count">' + S.privileges.length + " of " + list.length + ' selected</p><p><button type="button" class="btn" data-action="priv-all">Select all</button> <button type="button" class="btn" data-action="priv-clear">Clear</button></p><fieldset><legend class="visually-hidden">Privilege list</legend>' + items + "</fieldset>" + buttons({}));
+  const spec = role(); const r = req();
+  let table = "";
+  if (spec.privilegeForm === "first_assist" && r.privilegeMode === "request") {
+    table = `<fieldset><legend>Appointment header</legend>${["Initial","Reappointment","Modification"].map(v=>`<label class="choice"><input type="radio" name="appointmentType" value="${v}" ${S.firstAssist.appointmentType===v?"checked":""}> ${v}</label>`).join("")}</fieldset>` + field("supervisingPhysician","Supervising physician name",{required:true, bind:"firstAssist.supervisingPhysician"});
+    table += SUMMIT_CONFIG.firstAssistGroups.map(group => `<h3>${esc(group.title)}</h3>` + group.tasks.map(task => `<label class="choice"><input type="checkbox" name="task" value="${esc(task)}" ${S.firstAssist.tasks.indexOf(task)>=0?"checked":""}> ${esc(task)}</label>`).join("")).join("");
+    table += `<h3>Supervising surgeons and procedures</h3>` + S.firstAssist.surgeons.map((row,i)=>`<div class="grid">${field("surg-name-"+i,"Surgeon name",{bind:"firstAssist.surgeons."+i+".name"})}${field("surg-proc-"+i,"Procedures",{bind:"firstAssist.surgeons."+i+".procedures"})}</div>`).join("") + `<p><button class="btn" type="button" data-action="add-surgeon">Add surgeon</button></p>`;
+  } else if (r.privilegeMode === "add-remove") {
+    table = `<table><thead><tr><th>Privilege</th><th>Add</th><th>Remove</th><th>No change</th><th class="summit">Medical Director</th><th class="summit">Governing Body Chair</th></tr></thead><tbody>` + spec.privileges.map((name,i)=>{
+      const action = S.actions[name] || "none";
+      return `<tr><td>${esc(name)}</td>${["add","remove","none"].map(v=>`<td><input type="radio" name="act-${i}" data-priv="${esc(name)}" value="${v}" ${action===v?"checked":""} aria-label="${esc(v+" "+name)}"></td>`).join("")}<td class="summit">Summit use only</td><td class="summit">Summit use only</td></tr>`;
+    }).join("") + "</tbody></table>";
+  } else {
+    table = `<table><thead><tr><th>Privilege</th><th>Requested</th><th class="summit">Medical Director: Approved / Not Approved</th><th class="summit">Governing Body Chair</th></tr></thead><tbody>` + spec.privileges.map((name,i)=>`<tr><td><label for="priv-${i}">${esc(name)}</label></td><td><input id="priv-${i}" type="checkbox" name="priv" value="${i}" ${S.privileges.indexOf(name)>=0?"checked":""}></td><td class="summit"><fieldset disabled><legend class="visually-hidden">Summit use only</legend><label><input type="radio" disabled> Approved</label> <label><input type="radio" disabled> Not approved</label></fieldset></td><td class="summit">Summit use only</td></tr>`).join("") + "</tbody></table>";
+  }
+  const other = field("otherProcedures","Other procedures, please list",{type:"textarea", full:true, bind:"otherProcedures"});
+  const cert = signBlock("privilege","Privilege certification","<p>I certify that I have the training and current competence for each privilege I requested, and that I will practice within the privileges Summit grants.</p>");
+  return shell(privilegeHeading(), r.privilegeMode==="add-remove" ? "Mark each privilege to add, remove, or leave unchanged." : "Request only privileges you can support. The Medical Director and Governing Body columns are for Summit after you submit.", table + other + (r.reason==="required" ? field("reason","Reason for the change",{required:true, type:"textarea", bind:"reason"}) : "") + cert);
+}
+function renderJob(){return shell("Job description", "This role does not use a privilege form.", `<p>I have reviewed the job description for this role and I agree to work within it.</p>` + uploadBlock("job_description") + signBlock("job","Job description acknowledgment","<p>My signature acknowledges the scope of this role.</p>"));}
+function renderFluoro(){
+  const views = SUMMIT_CONFIG.fluoroViews.map(v=>`<label class="choice"><input type="checkbox" name="fluoro-view" value="${esc(v)}" ${(S.fluoroViews||[]).indexOf(v)>=0?"checked":""}> ${esc(v)}</label>`).join("");
+  const procs = SUMMIT_CONFIG.fluoroProcedures.map(v=>`<label class="choice"><input type="checkbox" name="fluoro-proc" value="${esc(v)}" ${(S.fluoroProcs||[]).indexOf(v)>=0?"checked":""}> ${esc(v)}</label>`).join("");
+  return shell("Fluoroscopy addendum", "For a provider who is not the fluoroscopy operator.", `<h3>Views</h3>${views}<h3>Procedures</h3>${procs}<label class="choice"><input id="fluoro-exclusions" type="checkbox" ${S.fluoroExclusions?"checked":""}> I acknowledge that I will not operate the C-arm, change its settings, or perform diagnostic imaging.</label>` + signBlock("fluoro","Fluoroscopy acknowledgment","<p>I request only the views and procedures checked above.</p>"));
 }
 function renderImmunizations(){
-  const cards = IMMUNIZATIONS.map(imm => {
-    const choice = imm.declinable ? (S.immChoice[imm.id] || "") : "upload";
-    const radios = imm.declinable ? '<label class="choice-card"><input type="radio" name="imm-' + imm.id + '" value="upload" data-imm="' + imm.id + '"' + (choice === "upload" ? " checked" : "") + "> I am uploading a " + esc(imm.label) + ' record</label><label class="choice-card"><input type="radio" name="imm-' + imm.id + '" value="decline" data-imm="' + imm.id + '"' + (choice === "decline" ? " checked" : "") + "> I am declining " + esc(imm.label) + "</label>" : "";
-    let extra = "";
-    if (choice === "decline"){
-      const sig = S.immDecl[imm.id];
-      extra = "<p>" + esc(declinationText(imm)) + "</p>" + (sig ? signedLine(sig) + '<p><button type="button" class="btn" data-action="clear-sig" data-kind="imm" data-id="' + imm.id + '">Sign again</button></p>' :
-        inputBlock({id:"sig-imm-" + imm.id, label:"Signature for the " + imm.label + " declination", bind:"drafts.imm-" + imm.id, autocomplete:"name"}) +
-        '<p><button type="button" class="btn primary" data-action="sign" data-kind="imm" data-id="' + imm.id + '">Sign the ' + esc(imm.label) + " declination</button></p>");
-    } else if (choice === "upload" || !imm.declinable){
-      const today = todayISO();
-      const date = imm.needsDate ? inputBlock({id:"date-" + imm.id, label:imm.dateLabel, type:"date", required:true, bind:"immDates." + imm.id, min:shiftISO(today, -12, 0), max:today}) : "";
-      extra = date + fileChips("imm", imm.id, S.immFiles[imm.id]) + uploadHtml("file-imm-" + imm.id, "imm", imm.id, imm.label, false);
-    }
-    return '<section class="imm-card" aria-labelledby="imm-' + imm.id + '-title"><h3 id="imm-' + imm.id + '-title">' + esc(imm.label) + '</h3><p class="doc-sub">' + esc(imm.hint) + "</p>" + radios + extra + "</section>";
+  const ids = req().immunizations;
+  const cards = SUMMIT_CONFIG.immunizations.filter(imm => ids.indexOf(imm.id)!==-1).map(imm => {
+    const state = S.imm[imm.id] || {};
+    const choice = imm.declinable ? (state.choice || "") : "upload";
+    let radios = imm.declinable ? `<label class="choice"><input type="radio" name="imm-${imm.id}" value="upload" ${choice==="upload"?"checked":""}> I am uploading a ${esc(imm.label)} record</label><label class="choice"><input type="radio" name="imm-${imm.id}" value="decline" ${choice==="decline"?"checked":""}> I am declining ${esc(imm.label)}</label>` : `<p>${esc(imm.hint)}</p>`;
+    let body = "";
+    if (choice==="decline") body = signBlock("imm-"+imm.id, imm.label+" declination", `<p>I decline ${esc(imm.label)}. I understand the risk of declining it and that I may later accept vaccination.</p>`);
+    else if (choice==="upload" || !imm.declinable) body = (imm.needsDate ? field("date-"+imm.id, imm.dateLabel||"Date", {type:"date", bind:"imm."+imm.id+".date", min:shift(todayISO(),-12,0), max:todayISO()}) : "") + uploadBlock("imm-"+imm.id);
+    return `<section><h3>${esc(imm.label)}</h3><p class="hint">${esc(imm.hint||"")}</p>${radios}${body}<p class="hint">${fileNames("imm-"+imm.id)}</p></section>`;
   }).join("");
-  return shell("Immunizations and tuberculosis screening", "An upload counts only after a file is attached. Hepatitis B and influenza can be declined with a signature. The others cannot.",
-    esignBlock() + '<div class="alert warn"><p>Records are hepatitis B, MMR, varicella, Tdap, influenza, and a tuberculosis test from the past 12 months.</p></div>' + cards + buttons({}));
-}
-function renderDoc(doc){
-  const held = S.held[doc.id] || "";
-  const showFields = doc.ifHeld ? held === "yes" : true;
-  let question = "";
-  if (doc.ifHeld){
-    question = '<label class="choice-card"><input type="radio" name="held-' + doc.id + '" value="yes" data-held="' + doc.id + '"' + (held === "yes" ? " checked" : "") + "> I hold " + esc(doc.label) + '</label><label class="choice-card"><input type="radio" name="held-' + doc.id + '" value="no" data-held="' + doc.id + '"' + (held === "no" ? " checked" : "") + "> I do not hold " + esc(doc.label) + "</label>";
-  }
-  if (doc.ifHeld && held !== "yes"){
-    return '<section class="doc-block"><h3>' + esc(doc.label) + ' <span class="badge opt">Answer required</span></h3><p class="doc-sub">' + esc(doc.hint) + "</p>" + question + "</section>";
-  }
-  const today = todayISO();
-  const number = doc.number ? inputBlock({id:"num-" + doc.id, label:doc.numberLabel || "Number", required:!!doc.required || held === "yes", bind:"docNumbers." + doc.id, spellcheck:false}) : "";
-  const exp = doc.expires ? inputBlock({id:"exp-" + doc.id, label:doc.label + " expiration", type:"date", required:true, bind:"docExp." + doc.id, min:today, max:shiftISO(today, 240, 0)}) : "";
-  const badge = doc.required || doc.ifHeld ? '<span class="badge">Required</span>' : '<span class="badge opt">Optional</span>';
-  return '<section class="doc-block"><h3>' + esc(doc.label) + " " + badge + '</h3><p class="doc-sub">' + esc(doc.hint) + "</p>" + question + '<div class="form-grid">' + number + exp + "</div>" +
-    (showFields ? fileChips("doc", doc.id, S.docFiles[doc.id]) + uploadHtml("file-doc-" + doc.id, "doc", doc.id, doc.label, !!doc.image) : "") + "</section>";
+  return shell("Immunizations and tuberculosis screening", "Hepatitis B, influenza, and COVID-19 may be declined with a signature. Tuberculosis may not.", cards + signBlock("health_status","Health status attestation","<p>I am in sufficient health to perform the duties of this role, and I will report a change that affects safe practice.</p>"));
 }
 function renderDocuments(){
-  ensureRefs();
-  const docs = documentsFor(S.role);
-  const required = docs.filter(doc => doc.required);
-  const held = docs.filter(doc => doc.ifHeld);
-  const optional = docs.filter(doc => !doc.required && !doc.ifHeld);
-  const group = (title, list) => list.length ? "<h3>" + title + "</h3>" + list.map(renderDoc).join("") : "";
-  const refs = S.references.map((ref, index) => {
-    const n = index + 1;
-    return '<fieldset><legend>Reference ' + n + "</legend>" + '<div class="form-grid">' +
-      inputBlock({id:"ref-" + index + "-name", label:"Reference " + n + " name", required:true, bind:"references." + index + ".name", autocomplete:"off"}) +
-      inputBlock({id:"ref-" + index + "-credentials", label:"Reference " + n + " credentials", required:true, bind:"references." + index + ".credentials", autocomplete:"off"}) +
-      inputBlock({id:"ref-" + index + "-organization", label:"Reference " + n + " organization", required:true, bind:"references." + index + ".organization", autocomplete:"off", full:true}) +
-      inputBlock({id:"ref-" + index + "-phone", label:"Reference " + n + " phone", type:"tel", required:true, bind:"references." + index + ".phone", autocomplete:"off"}) +
-      inputBlock({id:"ref-" + index + "-email", label:"Reference " + n + " email", type:"email", required:true, bind:"references." + index + ".email", autocomplete:"off", spellcheck:false}) +
-      inputBlock({id:"ref-" + index + "-relationship", label:"Reference " + n + " relationship", required:true, bind:"references." + index + ".relationship", autocomplete:"off", hint:"For example, collaborating physician or supervising nurse."}) +
-      inputBlock({id:"ref-" + index + "-years", label:"Reference " + n + " years known", required:true, bind:"references." + index + ".yearsKnown", inputmode:"numeric", maxlength:2}) +
-      "</div></fieldset>";
-  }).join("");
-  const count = roleSpec() ? roleSpec().references : 0;
-  return shell("Documents and references", "PDF, JPEG, or PNG. 4 MB per file and 18 MB for the whole application. References are contacts, not letters.",
-    '<p class="hint">Each file must be 4 MB or smaller. The whole application, including immunizations, must be 18 MB or smaller.</p>' +
-    group("Required documents", required) + group("Tell us whether you hold these", held) + group("Optional documents", optional) +
-    "<h3>" + count + " professional references</h3><p>Give contact information. Do not upload reference letters. The credentialing office will contact these people.</p>" + refs + buttons({}));
+  const r = req();
+  const docs = r.documents.map(renderDoc).join("");
+  let refs = "";
+  if (r.references) {
+    while (S.references.length < r.references) S.references.push({});
+    refs = `<h3>${r.references} reference contacts</h3>` + S.references.map((ref,i)=>`<fieldset><legend>Reference ${i+1}</legend><div class="grid">${field("ref-"+i+"-name","Name",{bind:"references."+i+".name"})}${field("ref-"+i+"-email","Email",{type:"email", bind:"references."+i+".email"})}${field("ref-"+i+"-phone","Phone",{bind:"references."+i+".phone"})}${field("ref-"+i+"-relationship","Relationship",{bind:"references."+i+".relationship"})}</div></fieldset>`).join("");
+  }
+  const cert = S.applicationType==="document_update" ? signBlock("document_update","Document update certification", ESIGN+"<p>I certify that these files are true copies and that the expiration dates are the current ones.</p>") : "";
+  return shell(S.applicationType==="document_update"?"Update documents":"Documents and references", "PDF, JPEG, or PNG. 4 MB each.", docs+refs+cert);
 }
-function renderAuthorizations(){
-  const cards = AUTHORIZATIONS.map(auth => {
-    const sig = S.authSigs[auth.id];
-    const control = sig ? signedLine(sig) + '<p><button type="button" class="btn" data-action="clear-sig" data-kind="auth" data-id="' + auth.id + '">Sign again</button></p>' :
-      inputBlock({id:"sig-auth-" + auth.id, label:"Signature for " + auth.title, bind:"drafts.auth-" + auth.id, autocomplete:"name"}) +
-      '<p><button type="button" class="btn primary" data-action="sign" data-kind="auth" data-id="' + auth.id + '">Sign ' + esc(auth.title) + "</button></p>";
-    return '<section class="auth-card"><h3>' + esc(auth.title) + "</h3><p class=\"auth-text\">" + esc(auth.text) + "</p>" + control + "</section>";
+function renderDoc(doc){
+  const meta = SUMMIT_CONFIG.docs[doc.id];
+  const state = S.docMeta[doc.id] || {};
+  if (doc.mode==="update") return `<section><label class="choice"><input type="checkbox" data-doc-select="${doc.id}" ${state.selected?"checked":""}> Update ${esc(meta.label)}</label>${state.selected? docFields(doc.id, meta, true):""}</section>`;
+  if (doc.mode==="ifHeld") return `<section><h3>${esc(meta.label)}</h3><label class="choice"><input type="radio" name="held-${doc.id}" value="yes" ${state.held==="yes"?"checked":""}> I hold this</label><label class="choice"><input type="radio" name="held-${doc.id}" value="no" ${state.held==="no"?"checked":""}> I do not hold this</label>${state.held==="yes"?docFields(doc.id, meta, false):""}</section>`;
+  if (doc.mode==="optional") return `<section><h3>${esc(meta.label)} <span class="muted">optional</span></h3><p class="hint">${esc(meta.hint||"")}</p>${docFields(doc.id, meta, false)}</section>`;
+  return `<section><h3>${esc(meta.label)}</h3><p class="hint">${esc(meta.hint||"")}</p>${docFields(doc.id, meta, false)}</section>`;
+}
+function docFields(id, meta, update){
+  const number = meta.number ? field("num-"+id, meta.numberLabel||"Number", {bind:"docMeta."+id+".number"}) : "";
+  const exp = (meta.expires || update) ? field("exp-"+id, meta.label+" expiration", {type:"date", bind:"docMeta."+id+".expires", min:todayISO()}) : "";
+  const schedules = meta.schedules ? `<label class="choice"><input type="checkbox" data-schedules="${id}" ${(S.docMeta[id]&&S.docMeta[id].schedulesConfirmed)?"checked":""}> This DEA registration includes schedules 2, 2N, 3, 3N, 4, and 5.</label>` : "";
+  return `<div class="grid">${number}${exp}</div>${schedules}${uploadBlock(id)}<p class="hint">${fileNames(id)}</p>`;
+}
+function uploadBlock(id){const image = SUMMIT_CONFIG.docs[id] && SUMMIT_CONFIG.docs[id].image; return `<label class="choice" for="file-${id}">Upload ${image?"JPEG or PNG":"PDF, JPEG, or PNG"}<input class="visually-hidden" id="file-${id}" data-file="${id}" type="file" ${image?"":"multiple"} accept="${image?".jpg,.jpeg,.png":".pdf,.jpg,.jpeg,.png"}"></label>`;}
+function fileNames(id){const files=S.docFiles[id]||[]; return files.length? files.map(f=>esc(f.name)).join(", ") : "No file attached yet";}
+function renderQuestions(){
+  const body = SUMMIT_CONFIG.healthQuestions.map(q => {
+    const state = S.questions[q.id] || {};
+    return `<fieldset><legend>${esc(q.text)}</legend><label class="choice"><input type="radio" name="q-${q.id}" value="No" ${state.answer==="No"?"checked":""}> No</label><label class="choice"><input type="radio" name="q-${q.id}" value="Yes" ${state.answer==="Yes"?"checked":""}> Yes</label>${state.answer==="Yes"? field("exp-"+q.id,"Explanation",{type:"textarea", bind:"questions."+q.id+".explanation"}) + uploadBlock("question-"+q.id):""}</fieldset>`;
   }).join("");
-  return shell("Authorizations", "Each signature records your name and the time you sign.", esignBlock() + cards + buttons({}));
+  return shell("Health questions", "These questions paraphrase the paper packet. A yes answer needs an explanation. An upload is optional.", body + signBlock("questionnaire","Health questionnaire","<p>My answers on this questionnaire are true and complete.</p>"));
+}
+function renderAgreements(){
+  const r = req();
+  const earlier = {privilege:1, job:1, fluoro:1, health_status:1, questionnaire:1, specimen:1, caqh:1, resignation:1, document_update:1};
+  const ids = r.signatures.filter(id => !earlier[id]);
+  const blocks = {esign: signBlock("esign","Electronic signature consent", ESIGN), bylaws: signBlock("bylaws","Bylaws agreement", bylawsLink()), release: signBlock("release","Authorization, acknowledgement, and release", RELEASE), medicare: signBlock("medicare","Medicare acknowledgment", MEDICARE), provider: signBlock("provider","Provider attestation", role().licensee ? PROVIDER : STAFF_PROVIDER), peer_review: signBlock("peer_review","Peer review", "<p>Proceedings and records of a review committee, and testimony given to it, are privileged under NRS 49.117 through 49.123. NRS 49.117 includes an organized committee of an ambulatory surgical center. I will not redisclose that information except as those sections allow. NRS 49.123 lists exceptions.</p>"), hipaa: signBlock("hipaa","Patient privacy", "<p>I will protect patient information as HIPAA and Summit's policies require, and I will report a suspected breach.</p>"), background: signBlock("background","Background and exclusion checks", "<p>I consent to checks credentialing requires, including the OIG List of Excluded Individuals/Entities and the SAM exclusion list.</p>"), attachments: signBlock("attachments","Attachments certification", "<p>I certify that the files I uploaded are true copies of the original documents.</p>"), cme: signBlock("cme","CME / CEU attestation", field("cmeHours","Hours completed this cycle",{bind:"cmeHours", required:true})+"<p>I attest that I completed the CME or CEU hours my licensing board requires for the current cycle.</p>")};
+  return shell("Agreements and signatures", "Each signature records your typed name, your drawing, and the time you sign.", ids.map(id => blocks[id] || "").join(""));
+}
+function renderSpecimen(){
+  const sig = S.signatures.specimen;
+  if (sig) return shell("Signature and initials specimen", "Stored as PNG files in your credentialing folder.", `<p class="ok">Specimen signed by ${esc(sig.signedBy)} at ${esc(sig.signedAt)}.</p><p><button class="btn" type="button" data-action="clear-sig" data-id="specimen">Sign again</button></p>`);
+  return shell("Signature and initials specimen", "Draw the signature and the initials you will use at Summit.", `${field("spec-name","Typed name",{bind:"drafts.specimen"})}${field("spec-cred","Credentials",{bind:"specimenCredentials"})}${field("spec-lic","Nevada license number",{bind:"specimenLicense"})}<h3>Full signature</h3>${padHtml("specimen")}<h3>Initials</h3>${padHtml("specimen-initials")}<p>I certify that these specimens are genuine.</p><p><button class="btn primary" type="button" data-action="sign-specimen">Sign the specimen</button></p>`);
 }
 function renderCaqh(){
-  if (!isLip()){
-    return shell("CAQH ProView", "Physicians and CRNAs complete this step. Your role does not.", '<div class="alert info"><p>CAQH ProView is not required for ' + esc(roleSpec() ? roleSpec().label : "this role") + ".</p></div>" + buttons({}));
-  }
-  const today = todayISO();
-  const sig = S.caqh.signedAt ? {signedBy:S.caqh.signedBy, signedAt:S.caqh.signedAt} : null;
-  const signature = sig ? signedLine(sig) + '<p><button type="button" class="btn" data-action="clear-sig" data-kind="caqh" data-id="caqh">Sign again</button></p>' :
-    inputBlock({id:"sig-caqh", label:"Signature for the CAQH attestation", bind:"drafts.caqh", autocomplete:"name"}) +
-    '<p><button type="button" class="btn primary" data-action="sign" data-kind="caqh" data-id="caqh">Sign the CAQH attestation</button></p>';
-  return shell("CAQH ProView", "Re-attest at proview.caqh.org before you enter the date. The date must be within the past 30 days.",
-    '<p class="hint">Open <a href="https://proview.caqh.org" target="_blank" rel="noopener noreferrer">CAQH ProView</a>, re-attest, then return here.</p><div class="form-grid">' +
-    inputBlock({id:"caqhNumber", label:"CAQH provider ID", required:true, bind:"caqh.number", inputmode:"numeric", spellcheck:false}) +
-    inputBlock({id:"caqhDate", label:"CAQH re-attestation date", type:"date", required:true, bind:"caqh.attestDate", render:true, min:shiftISO(today, 0, -30), max:today}) +
-    "</div><h3>CAQH application summary</h3>" + fileChips("caqh", "caqh", S.caqh.file ? [S.caqh.file] : []) + uploadHtml("file-caqh", "caqh", "caqh", "CAQH summary", false) +
-    '<section class="auth-card"><h3>CAQH attestation</h3><p class="auth-text">I attest that my CAQH ProView application is complete and was re-attested within the past 30 days. I authorize Summit Surgical Center to use it for credentialing.</p>' + signature + "</section>" + buttons({}));
+  return shell("CAQH ProView", "Re-attestation must be within the past 120 days.", `<div class="grid">${field("caqhNumber","CAQH provider ID",{required:true, bind:"caqh.number"})}${field("caqhDate","Re-attestation date",{required:true, type:"date", bind:"caqh.attestDate", min:shift(todayISO(),0,-120), max:todayISO()})}</div><h3>CAQH summary</h3>${uploadBlock("caqh")}<p class="hint">${fileNames("caqh")}</p>` + signBlock("caqh","CAQH attestation","<p>I authorize Summit to use my CAQH profile for credentialing. It was re-attested within the past 120 days.</p>"));
+}
+function renderResign(){
+  const spec = role();
+  const list = spec && spec.privileges.length && S.resignation.scope==="specific" ? spec.privileges.map((name,i)=>`<label class="choice"><input type="checkbox" name="resign-priv" value="${i}" ${S.resignation.privileges.indexOf(name)>=0?"checked":""}> ${esc(name)}</label>`).join("") : "";
+  return shell("Resignation", "No documents are uploaded with a resignation.", `${field("effectiveDate","Effective date",{type:"date", required:true, bind:"resignation.effectiveDate", min:todayISO()})}<label class="choice"><input type="radio" name="scope" value="all" ${S.resignation.scope==="all"?"checked":""}> All privileges or duties of this role</label>${spec&&spec.privileges.length?`<label class="choice"><input type="radio" name="scope" value="specific" ${S.resignation.scope==="specific"?"checked":""}> Only the privileges I select</label>${list}`:""}${field("resign-reason","Reason, optional",{type:"textarea", bind:"resignation.reason"})}<label class="choice"><input id="resign-ack" type="checkbox" ${S.resignation.acknowledged?"checked":""}> I remain responsible for completing medical records and patient follow-up for cases I have already performed.</label>` + signBlock("resignation","Resignation", ESIGN+"<p>I resign the privileges or duties described above as of the effective date.</p>"));
 }
 function renderReview(){
-  const spec = roleSpec();
-  const p = S.personal;
-  const docs = documentsFor(S.role);
-  const docItems = docs.map(doc => {
-    if (doc.ifHeld && S.held[doc.id] === "no") return "<li>" + esc(doc.label) + ": not held</li>";
-    const files = S.docFiles[doc.id] || [];
-    if (!files.length && !doc.required && !doc.ifHeld) return "";
-    return "<li>" + esc(doc.label) + ": " + (files.length ? files.map(file => esc(file.name)).join(", ") : "missing") + "</li>";
-  }).join("");
-  const immItems = IMMUNIZATIONS.map(imm => {
-    if (S.immDecl[imm.id]) return "<li>" + esc(imm.label) + ": declination signed " + esc(formatStamp(S.immDecl[imm.id].signedAt)) + "</li>";
-    const files = S.immFiles[imm.id] || [];
-    const date = S.immDates[imm.id] ? ", dated " + esc(S.immDates[imm.id]) : "";
-    return "<li>" + esc(imm.label) + ": " + (files.length ? files.length + " file" + date : "missing") + "</li>";
-  }).join("");
-  const refItems = S.references.map(ref => "<li>" + esc(ref.name || "Missing name") + ", " + esc(ref.organization || "") + "</li>").join("");
-  const sig = S.attestation;
-  const attest = sig ? signedLine(sig) + '<p><button type="button" class="btn" data-action="clear-sig" data-kind="attestation" data-id="attestation">Sign again</button></p>' :
-    '<p>I am the person named in this application. I reviewed every section. The information is true, current, and complete. I did not omit a restriction, investigation, or malpractice matter this application asks about. A material false statement is grounds to deny or end privileges or employment. I authorize primary-source verification of these credentials.</p>' +
-    inputBlock({id:"sig-attestation", label:"Applicant attestation signature", bind:"drafts.attestation", autocomplete:"name"}) +
-    '<p><button type="button" class="btn primary" data-action="sign" data-kind="attestation" data-id="attestation">Sign the applicant attestation</button></p>';
-  return shell("Review and attest", "Submit sends the application to the credentialing office. Save the reference number on the next screen.",
-    '<dl class="review"><dt>Role</dt><dd>' + esc(spec ? spec.label : "") + "</dd><dt>Name</dt><dd>" + esc([p.firstName, p.middleName, p.lastName].filter(Boolean).join(" ")) + ", " + esc(p.credentials || "") + "</dd><dt>Email</dt><dd>" + esc(p.email || "") + "</dd><dt>Phone</dt><dd>" + esc(p.phone || "") + "</dd><dt>Date of birth</dt><dd>" + esc(p.dob || "") + "</dd><dt>Mailing address</dt><dd>" + esc([p.address, p.city, p.state, p.zip].filter(Boolean).join(", ")) + "</dd><dt>NPI</dt><dd>" + esc(p.npi || "None") + "</dd><dt>Privileges</dt><dd>" + S.privileges.length + "</dd><dt>Authorizations</dt><dd>" + Object.keys(S.authSigs).length + " of " + AUTHORIZATIONS.length + " signed</dd><dt>CAQH</dt><dd>" + (isLip() ? esc(S.caqh.number || "Missing") : "Not required") + "</dd></dl>" +
-    "<h3>Privileges</h3><ul>" + S.privileges.map(item => "<li>" + esc(item) + "</li>").join("") + "</ul><h3>Immunizations</h3><ul>" + immItems + "</ul><h3>Documents</h3><ul>" + docItems + "</ul><h3>References</h3><ul>" + refItems + "</ul>" +
-    '<section class="auth-card"><h3>Applicant attestation</h3>' + attest + "</section>" +
-    '<div class="hp" aria-hidden="true"><label for="ssc_hp">Company website</label><input id="ssc_hp" name="ssc_hp" type="text" tabindex="-1" autocomplete="off" data-bind="honeypot" value="' + esc(S.honeypot || "") + '"></div>' +
-    buttons({submit:true}), "submit");
+  const spec = role();
+  return shell("Review and attest", "Submit sends this application to the credentialing office.", `<dl><dt>Type</dt><dd>${esc((SUMMIT_CONFIG.applicationTypes.find(t=>t.id===S.applicationType)||{}).label||"")}</dd><dt>Role</dt><dd>${esc(spec?spec.label:"")}</dd><dt>Name</dt><dd>${esc((S.personal.firstName||"")+" "+(S.personal.lastName||""))}</dd></dl><div class="hp" aria-hidden="true"><label for="ssc_hp">Company website</label><input id="ssc_hp" data-bind="honeypot" autocomplete="off" tabindex="-1"></div>`, "Submit application");
 }
-function renderResult(){
-  const result = S.result || {};
-  const when = result.receivedAt ? formatStamp(result.receivedAt) : "";
-  if (S.partial){
-    return '<div class="card"><h2 id="step-title" tabindex="-1">Submission needs follow-up</h2><p class="reference">Reference number <strong id="reference-number">' + esc(result.referenceNumber) + "</strong></p><p>Keep this number. Contact " + FACILITY_EMAIL + " before you submit again so a second file is not created.</p><p>" + esc(result.message || "") + "</p></div>";
-  }
-  const mail = result.emailSent ? "<p>The credentialing office was notified.</p>" : "<p>Your reference number is valid. The office notification email did not go out. Contact the administrator if you do not hear back.</p>";
-  return '<div class="card"><h2 id="step-title" tabindex="-1">Application received</h2><p class="reference">Reference number <strong id="reference-number">' + esc(result.referenceNumber) + "</strong></p><p>Received " + esc(when) + " for " + esc((S.personal.firstName || "") + " " + (S.personal.lastName || "")) + ", " + esc(roleSpec() ? roleSpec().label : "") + ".</p>" + mail +
-    "<h3>What happens next</h3><ol><li>Save this reference number. Use it if you ask about the application.</li><li>The credentialing office reviews the file and completes primary-source checks, including the license board, DEA when it applies, certification, the National Practitioner Data Bank for practitioners, OIG and SAM exclusion checks, malpractice and claims history, and references.</li><li>The medical staff committee and the governing body decide privileges.</li><li>The facility will write to the email address in the application with the decision or a request for anything missing.</li></ol>" +
-    "<p>Questions: Stephanie Holmstrom, Administrator, <a href=\"mailto:" + FACILITY_EMAIL + "\">" + FACILITY_EMAIL + "</a>, 3820 S Hualapai Way, Las Vegas, NV 89147.</p>" +
-    '<p><button type="button" class="btn" data-action="print">Print this confirmation</button></p><p class="hint">To file a different application, reload this page.</p></div>';
-}
-
-function validateIntro(){return S.privacyAcceptedAt ? [] : [{id:"privacy-ack", message:"Read and accept the privacy notice to begin."}];}
-function validateRole(){return S.role ? [] : [{message:"Select your role to continue."}];}
-function validatePersonal(){
-  const errors = [];
-  const p = S.personal;
-  const today = todayISO();
-  const need = (id, value, message) => { if (!String(value || "").trim()) errors.push({id, message}); };
-  need("firstName", p.firstName, "Enter your legal first name.");
-  need("lastName", p.lastName, "Enter your legal last name.");
-  need("credentials", p.credentials, "Enter your credentials.");
-  if (!emailOk(p.email)) errors.push({id:"email", message:"Enter a valid email address."});
-  if (digits(p.phone).length < 10) errors.push({id:"phone", message:"Enter a phone number with at least 10 digits."});
-  if (!p.dob || p.dob > shiftISO(today, -216, 0) || p.dob < shiftISO(today, -1200, 0)) errors.push({id:"dob", message:"Enter a date of birth. You must be at least 18. It is used for practitioner matching."});
-  need("address", p.address, "Enter a mailing address.");
-  need("city", p.city, "Enter a city.");
-  if (!STATE_NAMES[p.state]) errors.push({id:"state", message:"Choose a state."});
-  if (!/^\d{5}(-\d{4})?$/.test(p.zip || "")) errors.push({id:"zip", message:"Enter a 5-digit ZIP code."});
-  need("specialty", p.specialty, "Enter your specialty.");
-  need("gaps", p.gaps, "Describe employment gaps, or enter None.");
-  if (p.adverse !== "Yes" && p.adverse !== "No") errors.push({message:"Answer the question about restrictions, investigations, and claims."});
-  if (p.adverse === "Yes" && String(p.adverseDetail || "").trim().length < 10) errors.push({id:"adverseDetail", message:"Describe the restriction, investigation, or claim."});
-  const npi = digits(p.npi);
-  if (isLip()){
-    if (!npiOk(npi)) errors.push({id:"npi", message:"Enter a valid 10-digit NPI."});
-    need("malpracticeCarrier", p.malpracticeCarrier, "Enter the malpractice carrier.");
-    need("malpracticePolicy", p.malpracticePolicy, "Enter the malpractice policy number.");
-    if (!p.malpracticeExp || p.malpracticeExp < today) errors.push({id:"malpracticeExp", message:"Enter a malpractice expiration date that is still current."});
-    if (!moneyOk(p.malpracticePerOccurrence, 1000000)) errors.push({id:"malpracticePerOccurrence", message:"The per-occurrence limit must be at least $1,000,000."});
-    if (!moneyOk(p.malpracticeAggregate, 3000000)) errors.push({id:"malpracticeAggregate", message:"The aggregate limit must be at least $3,000,000."});
-  } else if (npi && !npiOk(npi)) errors.push({id:"npi", message:"The NPI is not a valid 10-digit number. Leave it blank if you do not have one."});
-  return errors;
-}
-function validatePrivileges(){return S.privileges.length ? [] : [{message:"Select at least one privilege."}];}
-function validateImmunizations(){
-  const errors = [];
-  const today = todayISO();
-  const earliest = shiftISO(today, -12, 0);
-  if (!S.esignAcceptedAt) errors.push({id:"esign", message:"Accept the electronic-signature consent before you continue."});
-  IMMUNIZATIONS.forEach(imm => {
-    const choice = imm.declinable ? S.immChoice[imm.id] : "upload";
-    if (imm.declinable && choice !== "upload" && choice !== "decline"){
-      errors.push({message:"Choose a record or a declination for " + imm.label + "."});
-      return;
-    }
-    if (choice === "decline"){
-      if (!S.immDecl[imm.id]) errors.push({id:"sig-imm-" + imm.id, message:"Sign the " + imm.label + " declination. The choice alone is not a signature."});
-      return;
-    }
-    if (!(S.immFiles[imm.id] || []).length) errors.push({id:"file-imm-" + imm.id, message:"Upload a record for " + imm.label + ". Choosing upload does not attach a file."});
-    if (imm.needsDate && (!S.immDates[imm.id] || S.immDates[imm.id] > today || S.immDates[imm.id] < earliest)){
-      errors.push({id:"date-" + imm.id, message:imm.label + " must be dated within the past 12 months."});
-    }
-  });
-  return errors;
-}
-function validateDocuments(){
-  ensureRefs();
-  const errors = [];
-  const today = todayISO();
-  documentsFor(S.role).forEach(doc => {
-    const held = S.held[doc.id];
-    if (doc.ifHeld && held !== "yes" && held !== "no"){
-      errors.push({message:"Say whether you hold " + doc.label + "."});
-      return;
-    }
-    if (doc.ifHeld && held === "no") return;
-    const files = S.docFiles[doc.id] || [];
-    const needed = !!doc.required || held === "yes";
-    if (!needed && !files.length) return;
-    if (needed && !files.length) errors.push({id:"file-doc-" + doc.id, message:"Upload " + doc.label + "."});
-    if (doc.number && !String(S.docNumbers[doc.id] || "").trim()) errors.push({id:"num-" + doc.id, message:"Enter the number for " + doc.label + "."});
-    if (doc.id === "dea" && S.docNumbers[doc.id] && !deaOk(S.docNumbers[doc.id])) errors.push({id:"num-" + doc.id, message:"The DEA number does not look valid."});
-    if (doc.expires && (!S.docExp[doc.id] || S.docExp[doc.id] < today)) errors.push({id:"exp-" + doc.id, message:"Enter a current expiration date for " + doc.label + "."});
-  });
-  S.references.forEach((ref, index) => {
-    const n = index + 1;
-    const need = (field, message) => { if (!String(ref[field] || "").trim()) errors.push({id:"ref-" + index + "-" + (field === "yearsKnown" ? "years" : field), message}); };
-    need("name", "Enter the name for reference " + n + ".");
-    need("credentials", "Enter the credentials for reference " + n + ".");
-    need("organization", "Enter the organization for reference " + n + ".");
-    if (digits(ref.phone).length < 10) errors.push({id:"ref-" + index + "-phone", message:"Enter a phone number for reference " + n + "."});
-    if (!emailOk(ref.email)) errors.push({id:"ref-" + index + "-email", message:"Enter an email address for reference " + n + "."});
-    need("relationship", "Enter how you know reference " + n + ".");
-    if (!/^\d{1,2}$/.test(String(ref.yearsKnown || "")) || Number(ref.yearsKnown) < 1) errors.push({id:"ref-" + index + "-years", message:"Enter how many years you have known reference " + n + "."});
-  });
-  return errors;
-}
-function validateAuthorizations(){
-  const errors = [];
-  if (!S.esignAcceptedAt) errors.push({id:"esign", message:"Accept the electronic-signature consent."});
-  AUTHORIZATIONS.forEach(auth => {
-    const sig = S.authSigs[auth.id];
-    if (!sig || !sig.signedAt || !nameCovers(sig.signedBy)) errors.push({id:"sig-auth-" + auth.id, message:"Sign " + auth.title + " with your first and last name."});
-  });
-  return errors;
-}
-function validateCaqh(){
-  if (!isLip()) return [];
-  const errors = [];
-  const today = todayISO();
-  if (!/^\d{6,12}$/.test(digits(S.caqh.number))) errors.push({id:"caqhNumber", message:"Enter the CAQH provider ID."});
-  if (!S.caqh.attestDate || S.caqh.attestDate > today || S.caqh.attestDate < shiftISO(today, 0, -30)) errors.push({id:"caqhDate", message:"The CAQH re-attestation date must be within the past 30 days."});
-  if (!S.caqh.file) errors.push({id:"file-caqh", message:"Upload the CAQH application summary."});
-  if (!S.caqh.signedAt || !nameCovers(S.caqh.signedBy)) errors.push({id:"sig-caqh", message:"Sign the CAQH attestation with your first and last name."});
-  return errors;
-}
-function validateAttestation(){
-  return S.attestation && S.attestation.signedAt && nameCovers(S.attestation.signedBy) ? [] : [{id:"sig-attestation", message:"Sign the applicant attestation with your first and last name."}];
-}
-function validateStep(step){
-  const id = STEPS[step] ? STEPS[step].id : "";
-  if (id === "intro") return validateIntro();
-  if (id === "role") return validateRole();
-  if (id === "personal") return validatePersonal();
-  if (id === "privileges") return validatePrivileges();
-  if (id === "immunizations") return validateImmunizations();
-  if (id === "documents") return validateDocuments();
-  if (id === "authorizations") return validateAuthorizations();
-  if (id === "caqh") return validateCaqh();
-  if (id === "review") return validateAttestation();
-  return [];
-}
+function renderDone(){const ref=S.result.referenceNumber; return `<div class="card"><h2 id="step-title">Application received</h2><p>Reference number <strong id="reference-number">${esc(ref)}</strong></p><p>Type: ${esc((SUMMIT_CONFIG.applicationTypes.find(t=>t.id===S.result.applicationType)||{}).label||S.result.applicationType||"")}. ${S.result.emailSent?"The credentialing office was notified.":"Save this number and contact the administrator if you do not hear back."}</p><p>NPI, OIG, and SAM checks run after the file is saved. NPDB is not contacted; the office copies a query worksheet from the tracker.</p></div>`;}
 
 function render(){
-  ensureRefs();
-  const main = document.getElementById("main");
-  const active = document.activeElement;
-  const activeId = active && active.id && active !== document.body ? active.id : "";
-  const y = window.scrollY;
-  const previous = render.previous;
-  document.title = (S.submitted ? "Application received" : STEPS[S.step].label) + " — Summit Surgical Center credentialing";
-  const wrap = document.getElementById("progress-wrap");
-  wrap.hidden = S.step === 0 || S.submitted;
-  if (!wrap.hidden){
-    document.getElementById("step-pills").innerHTML = STEPS.map((step, index) => {
-      const cls = index < S.step ? "done" : index === S.step ? "active" : "";
-      const current = index === S.step ? ' aria-current="step"' : "";
-      return '<li class="step-pill ' + cls + '"' + current + ">" + (index < S.step ? "Done: " : "") + esc(step.label) + "</li>";
-    }).join("");
-    const bar = document.getElementById("prog-bar");
-    bar.setAttribute("aria-valuenow", String(S.step + 1));
-    bar.setAttribute("aria-valuetext", "Step " + (S.step + 1) + " of " + STEPS.length + ": " + STEPS[S.step].label);
-    document.getElementById("prog-fill").style.width = Math.round((S.step / (STEPS.length - 1)) * 100) + "%";
-  }
-  let html;
-  if (S.submitted) html = renderResult();
-  else if (S.step === 0) html = renderIntro();
-  else if (S.step === 1) html = renderRole();
-  else if (S.step === 2) html = renderPersonal();
-  else if (S.step === 3) html = renderPrivileges();
-  else if (S.step === 4) html = renderImmunizations();
-  else if (S.step === 5) html = renderDocuments();
-  else if (S.step === 6) html = renderAuthorizations();
-  else if (S.step === 7) html = renderCaqh();
-  else html = renderReview();
-  main.innerHTML = html;
-  const live = document.getElementById("live");
-  if (live) live.textContent = S.errors[0] ? S.errors[0].message : "";
-  const moved = previous !== S.step || !!S.submitted;
-  render.previous = S.submitted ? "done" : S.step;
-  if (S.errors.length){
-    const box = document.getElementById("error-summary");
-    if (box) box.focus();
-  } else if (S.submitted || (moved && S.step > 0)){
-    const heading = document.getElementById("step-title");
-    if (heading) heading.focus();
-    window.scrollTo(0, 0);
-  } else {
-    if (activeId){
-      const again = document.getElementById(activeId);
-      if (again) again.focus({preventScroll:true});
-    }
-    window.scrollTo(0, y);
-  }
+  const list = steps();
+  if (S.step >= list.length) S.step = list.length - 1;
+  const id = list[S.step].id;
+  const map = {start:renderStart, role:renderRole, profile:renderProfile, privileges:renderPrivileges, job:renderJob, fluoro:renderFluoro, immunizations:renderImmunizations, documents:renderDocuments, questionnaire:renderQuestions, agreements:renderAgreements, specimen:renderSpecimen, caqh:renderCaqh, resign:renderResign, review:renderReview};
+  document.getElementById("main").innerHTML = S.result ? renderDone() : (map[id]||renderStart)();
+  const nav = document.getElementById("progress");
+  nav.hidden = !S.step || !!S.result;
+  document.getElementById("pills").innerHTML = list.map((step,i)=>`<li class="${i===S.step?"now":""}" ${i===S.step?'aria-current="step"':""}>${esc(step.label)}</li>`).join("");
+  mountPads();
+  const box = document.getElementById("error-summary");
+  if (box) box.focus();
 }
-function goPush(step){
-  if (step < 0 || step >= STEPS.length || S.submitted) return;
-  S.step = step;
-  S.errors = [];
-  history.pushState({step:step}, "", "#s" + step);
-  render();
+function mountPads(){
+  document.querySelectorAll("canvas.sig").forEach(canvas => {
+    const ctx = canvas.getContext("2d");
+    ctx.lineWidth = 2; ctx.lineCap = "round";
+    let drawing = false;
+    function pos(e){const r=canvas.getBoundingClientRect(); return {x:(e.clientX-r.left)*(canvas.width/r.width), y:(e.clientY-r.top)*(canvas.height/r.height)};}
+    canvas.addEventListener("pointerdown", e => { drawing = true; const p=pos(e); ctx.beginPath(); ctx.moveTo(p.x,p.y); canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener("pointermove", e => { if(!drawing) return; const p=pos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); });
+    canvas.addEventListener("pointerup", () => { drawing = false; });
+  });
+}
+function padBlank(canvas){if(!canvas) return true; const data=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data; for(let i=3;i<data.length;i+=4) if(data[i]!==0) return false; return true;}
+function sync(){
+  document.querySelectorAll("[data-bind]").forEach(el => setPath(el.dataset.bind, el.value));
+  const privacy = document.getElementById("privacy-ack");
+  if (privacy) S.privacyAcceptedAt = privacy.checked ? (S.privacyAcceptedAt || new Date().toISOString()) : "";
+  const bylaws = document.getElementById("bylaws-read");
+  if (bylaws) S.bylawsRead = bylaws.checked;
+  const type = document.querySelector('input[name="applicationType"]:checked');
+  if (type) S.applicationType = type.value;
+  const selectedRole = document.querySelector('input[name="role"]:checked');
+  if (selectedRole) S.role = selectedRole.value;
+}
+function setPath(path, value){const parts=path.split("."); let obj=S; for(let i=0;i<parts.length-1;i++){ if(obj[parts[i]]==null) obj[parts[i]]=/^\d+$/.test(parts[i+1])?[]:{}; obj=obj[parts[i]]; } obj[parts[parts.length-1]] = value;}
+function validate(id){
+  const r = req();
+  const errs = [];
+  if (id==="start") { if(!S.applicationType) errs.push({message:"Choose an application type."}); if(!S.privacyAcceptedAt) errs.push({message:"Read and accept the privacy notice."}); }
+  if (id==="role") { if(!S.role) errs.push({message:"Select your role."}); if(r && r.error) errs.push({message:r.error}); }
+  if (id==="profile") { ["firstName","lastName","credentials","email","phone","dob"].forEach(k=>{ if(!S.personal[k]) errs.push({message:"Complete "+k+"."}); }); if(S.applicationType==="reappointment" && !S.changesSince) errs.push({message:"Describe changes since the last appointment."}); }
+  if (id==="privileges") { if(r.privilegeMode==="request" && role().privilegeForm!=="first_assist" && !S.privileges.length) errs.push({message:"Request at least one privilege."}); if(r.privilegeMode==="add-remove" && !Object.keys(S.actions).some(k=>S.actions[k]==="add"||S.actions[k]==="remove")) errs.push({message:"Mark at least one privilege to add or remove."}); if(!S.signatures.privilege) errs.push({message:"Sign the privilege certification."}); }
+  if (id==="job" && !S.signatures.job) errs.push({message:"Sign the job description acknowledgment."});
+  if (id==="fluoro" && (!S.fluoroExclusions || !S.signatures.fluoro)) errs.push({message:"Acknowledge the fluoroscopy exclusions and sign."});
+    if (id==="immunizations") { r.immunizations.forEach(imm=>{ const state=S.imm[imm]||{}; const meta=SUMMIT_CONFIG.immunizations.find(i=>i.id===imm); if(meta.declinable && state.choice!=="upload" && state.choice!=="decline") errs.push({message:"Choose a record or a declination for "+meta.label+"."}); else if(state.choice==="decline" && !S.signatures["imm-"+imm]) errs.push({message:"Sign the "+meta.label+" declination."}); else if(state.choice!=="decline" && !(S.docFiles["imm-"+imm]||[]).length) errs.push({message:"Upload "+meta.label+"."}); }); if(!S.signatures.health_status) errs.push({message:"Sign the health status attestation."}); }
+  if (id==="documents") { r.documents.forEach(doc=>{ if(doc.mode==="required" && !(S.docFiles[doc.id]||[]).length) errs.push({message:"Upload "+SUMMIT_CONFIG.docs[doc.id].label+"."}); if(doc.mode==="ifHeld" && !(S.docMeta[doc.id]&&S.docMeta[doc.id].held)) errs.push({message:"Say whether you hold "+SUMMIT_CONFIG.docs[doc.id].label+"."}); }); if(S.applicationType==="document_update" && !r.documents.some(doc=>S.docMeta[doc.id]&&S.docMeta[doc.id].selected && (S.docFiles[doc.id]||[]).length)) errs.push({message:"Update at least one document."}); if(S.applicationType==="document_update" && !S.signatures.document_update) errs.push({message:"Sign the document update certification."}); }
+  if (id==="questionnaire") { if(SUMMIT_CONFIG.healthQuestions.some(q=>!(S.questions[q.id]&&S.questions[q.id].answer))) errs.push({message:"Answer every health question."}); if(!S.signatures.questionnaire) errs.push({message:"Sign the health questionnaire."}); }
+  if (id==="agreements") { const earlier={privilege:1,job:1,fluoro:1,health_status:1,questionnaire:1,specimen:1,caqh:1,resignation:1,document_update:1}; r.signatures.filter(sig=>!earlier[sig]).forEach(sig=>{ if(!S.signatures[sig]) errs.push({message:"Sign "+sig+"."}); }); if((S.applicationType==="initial"||S.applicationType==="reappointment") && !S.bylawsRead) errs.push({message:"Confirm that you have read the bylaws."}); }
+  if (id==="specimen" && !S.signatures.specimen) errs.push({message:"Sign the specimen."});
+  if (id==="caqh" && (!S.caqh.number || !S.signatures.caqh || !(S.docFiles.caqh||[]).length)) errs.push({message:"Complete CAQH."});
+  if (id==="resign" && (!S.resignation.acknowledged || !S.signatures.resignation || !S.resignation.effectiveDate)) errs.push({message:"Complete the resignation and sign it."});
+  return errs;
 }
 function next(){
-  syncBinds();
-  const errors = validateStep(S.step);
-  if (errors.length){ S.errors = errors; render(); return; }
+  sync();
+  const list = steps();
+  const errs = validate(list[S.step].id);
+  if (errs.length){ S.errors = errs; render(); return; }
   S.errors = [];
-  goPush(S.step + 1);
+  if (list[S.step].id==="review") return submit();
+  S.step += 1;
+  const again = steps();
+  if (S.step >= again.length) S.step = again.length - 1;
+  history.pushState({step:S.step}, "", "#s"+S.step);
+  render();
 }
-function sign(kind, id){
-  syncBinds();
-  if (!S.esignAcceptedAt){
-    S.errors = [{id:"esign", message:"Accept the electronic-signature consent before you sign."}];
-    render();
-    return;
-  }
-  const draftKey = kind === "auth" ? "auth-" + id : kind === "imm" ? "imm-" + id : kind;
-  const name = String(getPath("drafts." + draftKey) || "").replace(/\s+/g, " ").trim();
-  if (!nameCovers(name)){
-    S.errors = [{id:"sig-" + draftKey, message:"Type your first and last name, matching the profile, to sign."}];
-    render();
-    return;
-  }
-  const signed = {signedBy:name, signedAt:new Date().toISOString()};
-  if (kind === "auth") S.authSigs[id] = signed;
-  else if (kind === "imm") S.immDecl[id] = signed;
-  else if (kind === "caqh"){ S.caqh.signedBy = signed.signedBy; S.caqh.signedAt = signed.signedAt; }
-  else S.attestation = signed;
-  delete S.drafts[draftKey];
-  S.errors = [];
+function sign(id){
+  sync();
+  const canvas = document.getElementById("pad-"+id);
+  const name = (S.drafts[id] || "").trim();
+  if (!nameCovers(name) || padBlank(canvas)) { S.errors=[{message:"Type your first and last name and draw your signature."}]; render(); return; }
+  S.signatures[id] = {signedBy:name, signedAt:new Date().toISOString(), drawing:canvas.toDataURL("image/png"), hours:id==="cme"?S.cmeHours:""};
+  S.errors=[];
   render();
 }
 async function addFiles(input){
-  const kind = input.dataset.file;
-  const id = input.dataset.doc;
-  const imageOnly = kind === "doc" && DOC[id] && DOC[id].image;
-  const incoming = Array.from(input.files || []);
-  const errors = [];
+  const id = input.dataset.file;
   const accepted = [];
-  for (const file of incoming){
-    const message = await validateClientFile(file, imageOnly);
-    if (message) errors.push(message);
-    else accepted.push(file);
+  for (const file of Array.from(input.files||[])) {
+    if (file.size > MAX_FILE_BYTES) { S.errors=[{message:file.name+" is larger than 4 MB."}]; render(); return; }
+    accepted.push(file);
   }
-  if (totalBytes() + accepted.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_BYTES){
-    errors.push("These files would make the application larger than 18 MB. Remove a file or use a smaller PDF.");
-    accepted.length = 0;
-  }
-  for (const file of accepted){
-    const wrapped = {file:file, name:file.name, size:file.size, mime:await sniffFile(file)};
-    if (kind === "caqh") S.caqh.file = wrapped;
-    else if (kind === "imm") S.immFiles[id] = (S.immFiles[id] || []).concat(wrapped);
-    else S.docFiles[id] = (S.docFiles[id] || []).concat(wrapped);
-  }
-  S.errors = errors.map(message => ({message:message}));
+  S.docFiles[id] = (S.docFiles[id]||[]).concat(accepted.map(file => ({file, name:file.name, size:file.size, mime:file.type})));
+  S.errors=[];
   render();
 }
-function readBase64(file){
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result || "");
-      const comma = text.indexOf(",");
-      resolve(comma >= 0 ? text.slice(comma + 1) : text);
-    };
-    reader.onerror = () => reject(new Error("Could not read " + file.name));
-    reader.readAsDataURL(file);
-  });
-}
-async function filesPayload(list){
-  const out = [];
-  for (const item of list || []) out.push({name:item.name, mime:item.mime, data:await readBase64(item.file)});
-  return out;
-}
-async function buildPayload(){
-  const docs = [];
-  for (const doc of documentsFor(S.role)){
-    docs.push({
-      id:doc.id,
-      held:doc.ifHeld ? (S.held[doc.id] || "") : "",
-      number:S.docNumbers[doc.id] || "",
-      expires:S.docExp[doc.id] || "",
-      files:doc.ifHeld && S.held[doc.id] === "no" ? [] : await filesPayload(S.docFiles[doc.id])
-    });
+function read64(file){return new Promise((resolve,reject)=>{const r=new FileReader(); r.onload=()=>{const t=String(r.result||""); const c=t.indexOf(","); resolve(c>=0?t.slice(c+1):t);}; r.onerror=()=>reject(r.error); r.readAsDataURL(file);});}
+async function filesOf(id){const out=[]; for (const item of S.docFiles[id]||[]) out.push({name:item.name, mime:item.mime||"application/pdf", data:await read64(item.file)}); return out;}
+async function payload(){
+  const r = req();
+  const documents = [];
+  for (const doc of (r&&r.documents)||[]) {
+    const meta = S.docMeta[doc.id]||{};
+    if (doc.mode==="update" && !meta.selected) continue;
+    if (doc.mode==="ifHeld" && meta.held!=="yes" && meta.held!=="no") continue;
+    documents.push({id:doc.id, held:meta.held||"", number:meta.number||"", expires:meta.expires||"", schedulesConfirmed:!!meta.schedulesConfirmed, selected:!!meta.selected, files: meta.held==="no"?[]: await filesOf(doc.id)});
   }
   const immunizations = [];
-  for (const imm of IMMUNIZATIONS){
-    const declined = imm.declinable && S.immChoice[imm.id] === "decline";
-    immunizations.push({
-      id:imm.id,
-      choice:declined ? "decline" : "upload",
-      date:declined ? "" : (S.immDates[imm.id] || ""),
-      signature:declined && S.immDecl[imm.id] ? {signedBy:S.immDecl[imm.id].signedBy, signedAt:S.immDecl[imm.id].signedAt} : null,
-      files:declined ? [] : await filesPayload(S.immFiles[imm.id])
-    });
+  for (const id of (r&&r.immunizations)||[]) {
+    const state = S.imm[id]||{};
+    const declined = state.choice==="decline";
+    immunizations.push({id, choice: declined?"decline":"upload", date: state.date||"", signature: declined? S.signatures["imm-"+id] : null, files: declined?[]: await filesOf("imm-"+id)});
   }
-  const p = S.personal;
+  const signatures = {};
+  Object.keys(S.signatures).forEach(id => { if (id.indexOf("imm-")===0) return; signatures[id] = Object.assign({}, S.signatures[id]); });
+  let caqh = null;
+  if (r && r.caqh) {
+    const file = (await filesOf("caqh"))[0] || null;
+    caqh = {number:S.caqh.number, attestDate:S.caqh.attestDate, signedBy:S.signatures.caqh.signedBy, signedAt:S.signatures.caqh.signedAt, drawing:S.signatures.caqh.drawing, file};
+  }
   return {
-    honeypot:S.honeypot || "",
-    clientSubmissionId:S.clientId,
-    role:S.role,
-    personal:{
-      firstName:p.firstName || "", middleName:p.middleName || "", lastName:p.lastName || "", credentials:p.credentials || "",
-      email:p.email || "", phone:p.phone || "", dob:p.dob || "", address:p.address || "", city:p.city || "", state:p.state || "",
-      zip:p.zip || "", practice:p.practice || "", specialty:p.specialty || "", npi:p.npi || "", gaps:p.gaps || "",
-      adverse:p.adverse || "", adverseDetail:p.adverseDetail || "", malpracticeCarrier:p.malpracticeCarrier || "",
-      malpracticePolicy:p.malpracticePolicy || "", malpracticeExp:p.malpracticeExp || "",
-      malpracticePerOccurrence:p.malpracticePerOccurrence || "", malpracticeAggregate:p.malpracticeAggregate || ""
-    },
-    privileges:S.privileges.slice(),
-    privacyAcceptedAt:S.privacyAcceptedAt,
-    esignAcceptedAt:S.esignAcceptedAt,
-    documents:docs,
-    immunizations:immunizations,
-    references:S.references.map(ref => ({name:ref.name, credentials:ref.credentials, organization:ref.organization, phone:ref.phone, email:ref.email, relationship:ref.relationship, yearsKnown:ref.yearsKnown})),
-    authorizations:AUTHORIZATIONS.map(auth => ({id:auth.id, signedBy:S.authSigs[auth.id].signedBy, signedAt:S.authSigs[auth.id].signedAt})),
-    attestation:{signedBy:S.attestation.signedBy, signedAt:S.attestation.signedAt},
-    caqh:isLip() ? {number:S.caqh.number, attestDate:S.caqh.attestDate, signedBy:S.caqh.signedBy, signedAt:S.caqh.signedAt, file:S.caqh.file ? {name:S.caqh.file.name, mime:S.caqh.file.mime, data:await readBase64(S.caqh.file.file)} : null} : null
+    honeypot:S.honeypot||"", clientSubmissionId:S.clientId, applicationType:S.applicationType, role:S.role,
+    personal:Object.assign({}, S.personal, {schools: role()? role().schools.map(s=>({id:s.id, name:(S.schools[s.id]||{}).name||"", year:(S.schools[s.id]||{}).year||""})) : []}),
+    currentProviderName:S.currentProviderName, currentProviderEmail:S.currentProviderEmail, changesSince:S.changesSince, reason:S.reason,
+    specimenChanged:!!S.specimenChanged, bylawsRead:!!S.bylawsRead, privacyAcceptedAt:S.privacyAcceptedAt,
+    privileges:S.privileges.slice(), privilegeActions:Object.keys(S.actions).map(name=>({name, action:S.actions[name]})), otherProcedures:S.otherProcedures,
+    firstAssist:S.firstAssist, resignation:S.resignation, documents, immunizations, references:S.references, 
+    questions:SUMMIT_CONFIG.healthQuestions.map(q=>Object.assign({id:q.id}, S.questions[q.id]||{}, {files:[]})),
+    signatures, caqh
   };
 }
-async function submitApplication(){
-  if (S.submitting || S.submitted) return;
-  syncBinds();
-  const errors = [];
-  STEPS.forEach((step, index) => errors.push.apply(errors, validateStep(index)));
-  if (errors.length){ S.errors = errors.slice(0, 30); render(); return; }
-  S.submitting = true;
-  S.errors = [];
-  document.body.setAttribute("aria-busy", "true");
-  document.getElementById("loading-overlay").classList.add("active");
-  const placeholder = APPS_SCRIPT_URL.indexOf("YOUR_APPS_SCRIPT_URL_HERE") !== -1;
-  try {
-    const payload = await buildPayload();
-    const body = JSON.stringify(payload);
-    if (body.length > 30000000) throw new Error("This application is too large to submit. Remove extra files or use smaller PDFs.");
-    const response = await fetch(APPS_SCRIPT_URL, {
-      method:"POST",
-      redirect:"follow",
-      headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body:body
-    });
-    const text = await response.text();
-    let result;
-    try { result = JSON.parse(text); }
-    catch (err) {
-      throw new Error("The server did not return a confirmation." + (placeholder ? " The web app URL in index.html is still the placeholder. See SETUP.md." : " Contact " + FACILITY_EMAIL + " before trying again."));
-    }
-    if (result && result.referenceNumber && result.status !== "received"){
-      S.result = result; S.partial = true; S.submitted = true;
-      history.pushState({submitted:true}, "", "#received");
-      render();
-      return;
-    }
-    if (!result || result.status !== "received" || !result.referenceNumber){
-      const detail = result && Array.isArray(result.errors) ? " " + result.errors.join(" ") : "";
-      throw new Error(((result && result.message) || "The server did not accept the application.") + detail);
-    }
-    S.result = result; S.partial = false; S.submitted = true;
-    history.pushState({submitted:true}, "", "#received");
-    render();
-  } catch (err) {
-    const extra = placeholder && /fetch|network|Failed/i.test(String(err.message || err)) ? " The web app URL in index.html is still the placeholder. See SETUP.md." : "";
-    S.errors = [{message:(err.message || "The application was not submitted.") + extra}];
-    render();
-  } finally {
-    S.submitting = false;
-    document.body.removeAttribute("aria-busy");
-    document.getElementById("loading-overlay").classList.remove("active");
-  }
-}
-
-document.addEventListener("submit", event => {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement) || S.submitting) return;
-  event.preventDefault();
-  if (form.dataset.action === "submit") submitApplication();
-  else next();
-});
-document.addEventListener("click", event => {
-  const button = event.target.closest("button[data-action]");
-  if (!button) return;
-  const action = button.dataset.action;
-  if (action === "back"){ if (S.step > 0 && !S.submitted) history.back(); return; }
-  if (action === "print"){ window.print(); return; }
-  if (action === "priv-all"){ S.privileges = roleSpec().privileges.slice(); render(); return; }
-  if (action === "priv-clear"){ S.privileges = []; render(); return; }
-  if (action === "sign"){ sign(button.dataset.kind, button.dataset.id); return; }
-  if (action === "clear-sig"){
-    if (button.dataset.kind === "auth") delete S.authSigs[button.dataset.id];
-    else if (button.dataset.kind === "imm") delete S.immDecl[button.dataset.id];
-    else if (button.dataset.kind === "caqh"){ S.caqh.signedBy = ""; S.caqh.signedAt = ""; }
-    else S.attestation = null;
-    render();
-    return;
-  }
-  if (action === "remove-file"){
-    const index = Number(button.dataset.index);
-    if (button.dataset.kind === "caqh") S.caqh.file = null;
-    else {
-      const bag = button.dataset.kind === "imm" ? S.immFiles : S.docFiles;
-      const list = bag[button.dataset.id] || [];
-      list.splice(index, 1);
-      if (!list.length) delete bag[button.dataset.id];
-    }
-    render();
-  }
-});
-document.addEventListener("input", event => {
-  const el = event.target;
-  if (!el.dataset || !el.dataset.bind) return;
-  if (el.type === "radio" || el.type === "checkbox" || el.type === "file") return;
-  setPath(el.dataset.bind, el.value);
-});
-document.addEventListener("change", event => {
-  const el = event.target;
-  if (el.id === "privacy-ack"){
-    S.privacyAcceptedAt = el.checked ? (S.privacyAcceptedAt || new Date().toISOString()) : "";
-    render();
-    return;
-  }
-  if (el.id === "esign"){
-    S.esignAcceptedAt = el.checked ? (S.esignAcceptedAt || new Date().toISOString()) : "";
-    render();
-    return;
-  }
-  if (el.name === "role"){
-    if (S.role !== el.value) resetRole(el.value);
-    render();
-    return;
-  }
-  if (el.name === "privilege"){
-    const label = roleSpec().privileges[Number(el.value)];
-    if (el.checked){ if (!S.privileges.includes(label)) S.privileges.push(label); }
-    else S.privileges = S.privileges.filter(item => item !== label);
-    const count = document.getElementById("priv-count");
-    if (count) count.textContent = S.privileges.length + " of " + roleSpec().privileges.length + " selected";
-    return;
-  }
-  if (el.dataset.imm){
-    S.immChoice[el.dataset.imm] = el.value;
-    if (el.value === "upload") delete S.immDecl[el.dataset.imm];
-    if (el.value === "decline") delete S.immFiles[el.dataset.imm];
-    render();
-    return;
-  }
-  if (el.dataset.held){
-    S.held[el.dataset.held] = el.value;
-    if (el.value === "no") delete S.docFiles[el.dataset.held];
-    render();
-    return;
-  }
-  if (el.dataset.file){ addFiles(el); return; }
-  if (el.dataset.bind) setPath(el.dataset.bind, el.type === "checkbox" ? "" : el.value);
-  if (el.dataset.render) render();
-});
-window.addEventListener("popstate", event => {
-  if (S.submitted){
-    history.pushState({submitted:true}, "", "#received");
-    render();
-    return;
-  }
-  const step = event.state && Number.isInteger(event.state.step) ? event.state.step : 0;
-  S.step = Math.max(0, Math.min(STEPS.length - 1, step));
-  S.errors = [];
+async function submit(){
+  const body = JSON.stringify(await payload());
+  const response = await fetch(APPS_SCRIPT_URL, {method:"POST", redirect:"follow", headers:{"Content-Type":"text/plain;charset=utf-8"}, body});
+  const result = JSON.parse(await response.text());
+  if (!result || result.status!=="received" || !result.referenceNumber) throw new Error((result&&result.message)||"The application was not accepted.");
+  S.result = result;
   render();
+}
+document.addEventListener("submit", e => { if (e.target.matches("form")) { e.preventDefault(); next(); }});
+document.addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  if (btn.dataset.action==="back") { S.step=Math.max(0,S.step-1); S.errors=[]; render(); }
+  if (btn.dataset.action==="sign") sign(btn.dataset.id);
+  if (btn.dataset.action==="clear-sig") { delete S.signatures[btn.dataset.id]; render(); }
+  if (btn.dataset.action==="clear-pad") { const c=document.getElementById("pad-"+btn.dataset.id); if(c) c.getContext("2d").clearRect(0,0,c.width,c.height); }
+  if (btn.dataset.action==="add-surgeon") { S.firstAssist.surgeons.push({name:"",procedures:""}); render(); }
+  if (btn.dataset.action==="sign-specimen") {
+    sync();
+    const sig=document.getElementById("pad-specimen"); const ini=document.getElementById("pad-specimen-initials");
+    if (!nameCovers(S.drafts.specimen||"") || padBlank(sig) || padBlank(ini)) { S.errors=[{message:"Draw your signature and initials, and type your name."}]; render(); return; }
+    S.signatures.specimen={signedBy:S.drafts.specimen, signedAt:new Date().toISOString(), drawing:sig.toDataURL("image/png"), initials:ini.toDataURL("image/png"), credentials:S.specimenCredentials||"", licenseNumber:S.specimenLicense||""};
+    S.errors=[]; render();
+  }
 });
-history.replaceState({step:0}, "", location.pathname);
+document.addEventListener("change", e => {
+  const el=e.target;
+  if (el.name==="applicationType") { S.applicationType=el.value; S.role=""; S.privileges=[]; S.actions={}; }
+  if (el.name==="role") S.role=el.value;
+  if (el.name==="priv") { const name=role().privileges[Number(el.value)]; if(el.checked){ if(S.privileges.indexOf(name)<0) S.privileges.push(name);} else S.privileges=S.privileges.filter(x=>x!==name); if(flags().fluoro!==req().fluoro) render(); return; }
+  if (el.name==="task") { if(el.checked) S.firstAssist.tasks.push(el.value); else S.firstAssist.tasks=S.firstAssist.tasks.filter(x=>x!==el.value); }
+  if (el.dataset.priv) S.actions[el.dataset.priv]=el.value;
+  if (el.name && el.name.indexOf("imm-")===0) { const id=el.name.slice(4); S.imm[id]=Object.assign(S.imm[id]||{}, {choice:el.value}); render(); }
+  if (el.name && el.name.indexOf("held-")===0) { const id=el.name.slice(5); S.docMeta[id]=Object.assign(S.docMeta[id]||{}, {held:el.value}); render(); }
+  if (el.name && el.name.indexOf("q-")===0) { const id=el.name.slice(2); S.questions[id]=Object.assign(S.questions[id]||{}, {answer:el.value}); render(); }
+  if (el.dataset.docSelect) { S.docMeta[el.dataset.docSelect]=Object.assign(S.docMeta[el.dataset.docSelect]||{}, {selected:el.checked}); render(); }
+  if (el.dataset.schedules) { S.docMeta[el.dataset.schedules]=Object.assign(S.docMeta[el.dataset.schedules]||{}, {schedulesConfirmed:el.checked}); }
+  if (el.dataset.file) addFiles(el);
+  if (el.id==="privacy-ack") S.privacyAcceptedAt = el.checked ? (S.privacyAcceptedAt||new Date().toISOString()) : "";
+  if (el.id==="bylaws-read") S.bylawsRead = el.checked;
+  if (el.id==="specimen-changed") { S.specimenChanged=el.checked; render(); }
+  if (el.id==="fluoro-exclusions") S.fluoroExclusions=el.checked;
+  if (el.id==="resign-ack") S.resignation.acknowledged=el.checked;
+  if (el.name==="scope") { S.resignation.scope=el.value; render(); }
+  if (el.name==="resign-priv") { const name=role().privileges[Number(el.value)]; if(el.checked) S.resignation.privileges.push(name); else S.resignation.privileges=S.resignation.privileges.filter(x=>x!==name); }
+  if (el.name==="fluoro-view") { S.fluoroViews=S.fluoroViews||[]; if(el.checked) S.fluoroViews.push(el.value); else S.fluoroViews=S.fluoroViews.filter(x=>x!==el.value); }
+  if (el.name==="fluoro-proc") { S.fluoroProcs=S.fluoroProcs||[]; if(el.checked) S.fluoroProcs.push(el.value); else S.fluoroProcs=S.fluoroProcs.filter(x=>x!==el.value); }
+  if (el.name==="appointmentType") S.firstAssist.appointmentType=el.value;
+  if (el.dataset.bind) setPath(el.dataset.bind, el.value);
+});
+document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.bind && e.target.type!=="radio" && e.target.type!=="checkbox") setPath(e.target.dataset.bind, e.target.value); });
 render();
 </script>
 </body>

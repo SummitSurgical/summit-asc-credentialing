@@ -1,19 +1,10 @@
 /**
  * Summit Surgical Center credentialing intake.
- *
- * Deploy as a web app: Execute as me, Who has access: Anyone.
- * All configuration is read from Script Properties (see SETUP.md):
- *   DRIVE_PARENT_FOLDER_ID   (required)
- *   TRACKER_SHEET_ID         (required)
- *   NOTIFY_EMAIL             (required)
- *   MAX_FILE_BYTES           (optional, default 4194304, max 8388608)
- *   MAX_PAYLOAD_CHARS        (optional, default 30000000, max 45000000)
- *   MAX_TOTAL_BYTES          (optional, default 18874368, max 41943040)
- *
- * The browser posts JSON as text/plain so Apps Script does not need a
- * CORS preflight. Do not put secrets or folder ids in this file.
+ * Role rules live in Config.gs (same text as config.js).
+ * Script Properties: see SETUP.md. Do not put secrets in this file.
  */
-/* exported doGet, doPost */
+/* exported doGet, doPost, setup, runQueuedChecks, refreshLeieMonthly, rescreenActiveMonthly */
+/* global SUMMIT_CONFIG, requirementsFor */
 "use strict";
 
 var DEFAULT_MAX_FILE = 4 * 1024 * 1024;
@@ -21,201 +12,45 @@ var DEFAULT_MAX_PAYLOAD = 30000000;
 var DEFAULT_MAX_TOTAL = 18 * 1024 * 1024;
 var ZONE = "America/Los_Angeles";
 var ADMIN_EMAIL = "admin@summitsurgicalnv.com";
+var NPI_API = "https://npiregistry.cms.hhs.gov/api/?version=2.1&number=";
+var LEIE_URL = "https://oig.hhs.gov/exclusions/downloadables/UPDATED.csv";
+var SAM_URL = "https://api.sam.gov/entity-information/v4/exclusions";
 
 var APPLICATION_HEADERS = [
-  "Reference Number",
-  "Submitted At",
-  "Submitted At ISO",
-  "Client Submission Id",
-  "Role Id",
-  "Role",
-  "First Name",
-  "Middle Name",
-  "Last Name",
-  "Credentials",
-  "Email",
-  "Phone",
-  "Date of Birth",
-  "Mailing Address",
-  "City",
-  "State",
-  "ZIP",
-  "Practice",
-  "Specialty",
-  "NPI",
-  "License and Credential Numbers",
-  "DEA",
-  "Nevada Pharmacy Registration",
-  "Malpractice Carrier",
-  "Malpractice Policy Number",
-  "Malpractice Expiration",
-  "Malpractice Limits",
-  "Employment Gaps",
-  "Adverse History",
-  "Adverse Detail",
-  "Privileges Requested",
-  "Immunizations",
-  "Documents",
-  "References",
-  "CAQH Number",
-  "CAQH Re-attestation Date",
-  "CAQH Signature",
-  "CAQH Signed At",
-  "Privacy Notice Accepted At",
-  "ESIGN Consent Accepted At",
-  "Authorization Signatures",
-  "Applicant Attestation",
-  "Applicant Attestation Signed At",
-  "Drive Folder URL",
-  "Notification Email Sent",
-  "Status"
+  "Reference Number", "Application Type", "Submitted At", "Submitted At ISO", "Client Submission Id",
+  "Role Id", "Role", "First Name", "Middle Name", "Last Name", "Other Names", "Credentials",
+  "Email", "Phone", "Date of Birth", "Gender", "Mailing Address", "City", "State", "ZIP", "Practice",
+  "NPI", "DEA", "Nevada Pharmacy Registration", "License and Credential Numbers",
+  "Malpractice Carrier", "Malpractice Policy Number", "Malpractice Expiration", "Malpractice Limits",
+  "Employment Gaps", "Changes Since Last Appointment", "Current Provider Name", "Current Provider Email",
+  "Emergency Contact", "Schools", "Privileges Requested", "Other Procedures", "Immunizations",
+  "Documents", "References", "Health Questionnaire", "CAQH Number", "CAQH Re-attestation Date",
+  "CAQH Signature", "CAQH Signed At", "Privacy Notice Accepted At", "ESIGN Consent Accepted At",
+  "Signature Log", "Drive Folder URL", "Notification Email Sent", "Client IP", "Check Payload", "Status"
 ];
 
 var VERIFICATION_HEADERS = [
-  "Reference Number",
-  "Applicant Name",
-  "Role",
-  "Check",
-  "Applies",
-  "Date Checked",
-  "Checked By",
-  "Result",
-  "Notes"
+  "Reference Number", "Applicant Name", "Role", "Check", "Applies", "Date Checked", "Checked By",
+  "Result", "Details", "Source URL", "Notes"
 ];
 
 var EXPIRATION_HEADERS = [
-  "Reference Number",
-  "Applicant Name",
-  "Item",
-  "Expiration or Due Date",
-  "Status",
-  "Notes"
+  "Reference Number", "Applicant Name", "Email", "Item", "Expiration or Due Date", "Status", "Notes"
 ];
 
-var VERIFICATION_CHECKS = [
-  "State licensing board",
-  "DEA",
-  "Nevada Board of Pharmacy",
-  "Board certification",
-  "NPDB",
-  "OIG/SAM exclusion",
-  "Malpractice and claims history",
-  "References",
-  "Medical staff committee approval",
-  "Governing body approval"
+var NPDB_HEADERS = [
+  "Reference Number", "Applicant Name", "Role", "Prepared At", "First Name", "Middle Name", "Last Name",
+  "Other Names", "Gender", "Date of Birth", "NPI", "Specialty", "Address", "City", "State", "ZIP",
+  "Licenses", "DEA", "Schools", "Email", "Phone", "Notes"
 ];
 
-var AUTHORIZATIONS = [
-  ["release", "Release of information"],
-  ["accuracy", "Attestation of accuracy"],
-  ["bylaws", "Bylaws and policies"],
-  ["background", "Background and exclusion checks"],
-  ["ongoing", "Ongoing reporting"],
-  ["peer_review", "Peer review"],
-  ["hipaa", "Privacy of patient information"]
+var MANUAL_CHECKS = [
+  "State licensing board", "DEA", "Nevada Board of Pharmacy", "Board certification", "NPDB",
+  "Malpractice and claims history", "References", "Medical staff committee approval", "Governing Body approval"
 ];
-
-var IMMUNIZATIONS = [
-  { id: "hbv", label: "Hepatitis B", declinable: true, needsDate: false },
-  { id: "mmr", label: "MMR (measles, mumps, rubella)", declinable: false, needsDate: false },
-  { id: "varicella", label: "Varicella", declinable: false, needsDate: false },
-  { id: "tdap", label: "Tdap (tetanus, diphtheria, pertussis)", declinable: false, needsDate: false },
-  { id: "flu", label: "Influenza", declinable: true, needsDate: true },
-  { id: "tb", label: "Tuberculosis test", declinable: false, needsDate: true }
-];
-
-var DOC = {
-  nv_md: { label: "Nevada medical license", number: true, expires: true },
-  nv_rn: { label: "Nevada RN license", number: true, expires: true },
-  nv_aprn: { label: "Nevada APRN license with CRNA recognition", number: true, expires: true },
-  nbcrna: { label: "NBCRNA certification", number: true, expires: true },
-  board_cert: { label: "Board certification", number: true, expires: false },
-  dea: { label: "DEA registration", number: true, expires: true, dea: true },
-  nv_pharmacy: { label: "Nevada Board of Pharmacy registration", number: true, expires: true },
-  npi_doc: { label: "NPI confirmation", number: false, expires: false },
-  degree: { label: "Degree or diploma", number: false, expires: false },
-  residency: { label: "Residency certificate", number: false, expires: false },
-  fellowship: { label: "Fellowship certificate", number: false, expires: false },
-  malpractice: { label: "Malpractice face sheet", number: false, expires: false },
-  case_log: { label: "24-month case log", number: false, expires: false },
-  bls: { label: "BLS certification", number: false, expires: true },
-  acls: { label: "ACLS certification", number: false, expires: true },
-  pals: { label: "PALS certification", number: false, expires: true },
-  fluoro: { label: "Fluoroscopy or radiation-safety training", number: false, expires: false },
-  radiation: { label: "Radiation authorization", number: false, expires: false },
-  cme: { label: "CME record", number: false, expires: false },
-  ce: { label: "Continuing education", number: false, expires: false },
-  photo_id: { label: "Government photo ID", number: false, expires: false },
-  badge_photo: { label: "Badge photo", number: false, expires: false, image: true },
-  cst: { label: "CST certification", number: true, expires: true },
-  arrt: { label: "ARRT certification", number: true, expires: true },
-  nv_rad: { label: "Nevada radiologic technologist license", number: true, expires: true },
-  cv: { label: "Curriculum vitae", number: false, expires: false },
-  admin_cert: { label: "Nursing administration certification", number: false, expires: false },
-  ma_cert: { label: "Medical assistant certification", number: false, expires: false }
-};
-
-var ROLES = {
-  md_pain: role_("Pain management physician (MD/DO)", "Physician", true, 3,
-    ["nv_md", "dea", "nv_pharmacy", "board_cert", "degree", "residency", "npi_doc", "malpractice", "case_log", "bls", "acls", "fluoro", "cme", "photo_id", "badge_photo"],
-    ["pals"], ["fellowship"],
-    ["Epidural steroid injections (cervical, thoracic, lumbar)", "Spinal cord stimulator implant or trial", "Radiofrequency ablation", "Facet joint injections and medial branch blocks", "Sacroiliac joint injections", "Nerve block procedures", "Intrathecal drug delivery system", "Vertebroplasty or kyphoplasty", "Trigger point injections", "Joint injections (shoulder, hip, knee)", "Sympathetic blocks (celiac, stellate, lumbar)", "Fluoroscopy-guided procedures"]),
-  md_neuro: role_("Neurosurgeon (MD/DO)", "Physician", true, 3,
-    ["nv_md", "dea", "nv_pharmacy", "board_cert", "degree", "residency", "npi_doc", "malpractice", "case_log", "bls", "acls", "cme", "photo_id", "badge_photo"],
-    ["pals"], ["fellowship"],
-    ["Spinal cord stimulator implant or trial", "Intrathecal drug delivery", "Peripheral nerve stimulation", "Laminectomy or discectomy (outpatient)", "Carpal tunnel release", "Vertebroplasty or kyphoplasty", "Fluoroscopy-guided spine procedures", "Spinal fusion (outpatient)"]),
-  md_rad: role_("Radiologist (MD/DO)", "Physician", true, 3,
-    ["nv_md", "board_cert", "degree", "residency", "npi_doc", "malpractice", "case_log", "bls", "radiation", "cme", "photo_id", "badge_photo"],
-    ["dea", "nv_pharmacy", "acls", "pals"], ["fellowship"],
-    ["Fluoroscopy interpretation", "CT-guided procedures", "Diagnostic imaging interpretation", "Radiation safety oversight"]),
-  anesthesiologist: role_("Anesthesiologist (MD/DO)", "Anesthesia", true, 3,
-    ["nv_md", "dea", "nv_pharmacy", "board_cert", "degree", "residency", "npi_doc", "malpractice", "case_log", "bls", "acls", "cme", "photo_id", "badge_photo"],
-    ["pals"], ["fellowship"],
-    ["General anesthesia", "Monitored anesthesia care (MAC)", "Regional anesthesia and nerve blocks", "Airway management and intubation", "Epidural and spinal anesthesia", "IV sedation", "Pediatric anesthesia"]),
-  crna: role_("CRNA", "Anesthesia", true, 3,
-    ["nv_rn", "nv_aprn", "nbcrna", "npi_doc", "degree", "malpractice", "case_log", "bls", "acls", "photo_id", "badge_photo"],
-    ["dea", "nv_pharmacy", "pals"], [],
-    ["General anesthesia", "Monitored anesthesia care (MAC)", "Regional anesthesia and nerve blocks", "Airway management and intubation", "Epidural anesthesia", "Spinal anesthesia", "IV sedation"]),
-  rn: role_("Registered nurse (RN)", "Nursing", false, 2,
-    ["nv_rn", "degree", "bls", "acls", "ce", "photo_id", "badge_photo"],
-    ["pals"], [],
-    ["Pre-operative assessment and care", "Intra-operative circulating nurse", "Post-operative recovery and PACU care", "IV access and medication administration", "Sedation monitoring", "Patient education"]),
-  don: role_("Director of nursing (DON)", "Nursing", false, 3,
-    ["nv_rn", "degree", "bls", "acls", "ce", "cv", "photo_id", "badge_photo"],
-    ["pals"], ["admin_cert"],
-    ["Pre-operative assessment and care", "Intra-operative circulating nurse", "Post-operative recovery and PACU care", "IV access and medication administration", "Sedation monitoring", "Quality and infection-control oversight", "Staff education and competency oversight", "Nursing policy authority"]),
-  surgical_tech: role_("Surgical technologist", "Allied health", false, 2,
-    ["cst", "degree", "bls", "ce", "photo_id", "badge_photo"],
-    [], [],
-    ["Scrub role for orthopedic and spine procedures", "Scrub role for pain management procedures", "Sterile field maintenance", "Instrument decontamination and sterilization", "Equipment setup", "Specimen handling and labeling"]),
-  rad_tech: role_("Radiologic technologist", "Allied health", false, 2,
-    ["nv_rad", "arrt", "degree", "fluoro", "bls", "ce", "photo_id", "badge_photo"],
-    [], [],
-    ["Fluoroscopy operation (C-arm)", "CT operation", "Radiation safety compliance", "Imaging documentation and PACS", "Contrast administration under physician supervision"]),
-  ma: role_("Medical assistant", "Allied health", false, 2,
-    ["degree", "bls", "photo_id", "badge_photo"],
-    [], ["ma_cert"],
-    ["Patient check-in and vital signs", "Pre-procedure documentation support", "Specimen collection and labeling under supervision", "Medical record maintenance", "Non-sterile instrument preparation"])
-};
-
-function role_(label, group, lip, references, requiredDocs, ifHeldDocs, optionalDocs, privileges) {
-  return {
-    label: label,
-    group: group,
-    lip: lip,
-    references: references,
-    requiredDocs: requiredDocs,
-    ifHeldDocs: ifHeldDocs,
-    optionalDocs: optionalDocs,
-    privileges: privileges
-  };
-}
 
 function doGet() {
-  return json_({
-    status: "ok",
-    service: "Summit Surgical Center credentialing intake"
-  });
+  return json_({ status: "ok", service: "Summit Surgical Center credentialing intake" });
 }
 
 function doPost(e) {
@@ -228,16 +63,16 @@ function doPost(e) {
       return json_({ status: "error", message: "This submission is too large. Upload smaller files and try again." });
     }
     if (cfg.error) return json_(cfg.error);
-    var parsed = parseAndValidate_(contents, cfg);
+    var parsed = validateSubmission_(contents, cfg);
     if (parsed.error) return json_(parsed.error);
     if (!rateOk_(parsed.value.personal.email)) {
-      return json_({
-        status: "error",
-        message: "Too many submissions were received for this email address in the past hour. Wait and try again, or email the administrator at " + ADMIN_EMAIL + "."
-      });
+      return json_({ status: "error", message: "Too many submissions were received for this email address in the past hour. Wait and try again, or email " + ADMIN_EMAIL + "." });
     }
-    reference = makeReference_();
+    assertOwnerOnly_(DriveApp.getFolderById(cfg.folderId), "Drive folder");
+    assertOwnerOnly_(DriveApp.getFileById(cfg.sheetId), "tracker spreadsheet");
+    reference = makeReference_(parsed.value.applicationType);
     parsed.value.reference = reference;
+    parsed.value.clientIp = "unavailable";
     var saved = persist_(parsed.value, cfg);
     return json_(saved);
   } catch (err) {
@@ -247,59 +82,70 @@ function doPost(e) {
       if (err.referenceNumber) body.referenceNumber = err.referenceNumber;
       return json_(body);
     }
-    var fallback = {
-      status: "error",
-      message: "The application could not be saved. Please try again. If this continues, email the administrator at " + ADMIN_EMAIL + " before submitting again."
-    };
+    var fallback = { status: "error", message: "The application could not be saved. Email " + ADMIN_EMAIL + " before submitting again." };
     if (reference) fallback.referenceNumber = reference;
     return json_(fallback);
   }
 }
 
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  var existingFolder = props.getProperty("DRIVE_PARENT_FOLDER_ID");
+  var existingSheet = props.getProperty("TRACKER_SHEET_ID");
+  if (existingFolder && existingSheet) {
+    console.log("Already configured. Folder " + existingFolder + " Sheet " + existingSheet);
+    return;
+  }
+  var folder = DriveApp.createFolder("Summit Credentialing - Online Applications");
+  lockDown_(folder);
+  var ss = SpreadsheetApp.create("Summit Credentialing Tracker");
+  var file = DriveApp.getFileById(ss.getId());
+  lockDown_(file);
+  buildTracker_(ss);
+  props.setProperty("DRIVE_PARENT_FOLDER_ID", folder.getId());
+  props.setProperty("TRACKER_SHEET_ID", ss.getId());
+  if (!props.getProperty("NOTIFY_EMAIL")) props.setProperty("NOTIFY_EMAIL", ADMIN_EMAIL);
+  installMonthlyTriggers_();
+  console.log("DRIVE_PARENT_FOLDER_ID=" + folder.getId());
+  console.log("TRACKER_SHEET_ID=" + ss.getId());
+  console.log("Folder URL " + folder.getUrl());
+  console.log("Sheet URL " + ss.getUrl());
+}
+
 function readConfig_() {
   var cfg = {
-    maxFile: DEFAULT_MAX_FILE,
-    maxPayload: DEFAULT_MAX_PAYLOAD,
-    maxTotal: DEFAULT_MAX_TOTAL,
-    today: laToday_(),
-    now: Date.now(),
-    error: null,
-    folderId: "",
-    sheetId: "",
-    notify: ""
+    maxFile: DEFAULT_MAX_FILE, maxPayload: DEFAULT_MAX_PAYLOAD, maxTotal: DEFAULT_MAX_TOTAL,
+    today: Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd"), now: Date.now(),
+    error: null, folderId: "", sheetId: "", notify: "", samKey: ""
   };
   var props;
   try {
     props = PropertiesService.getScriptProperties();
   } catch (err) {
     console.error(err);
-    cfg.error = { status: "error", message: "The credentialing server is not configured." };
+    cfg.error = { status: "error", message: "The credentialing server is not configured. Run setup() from the Apps Script editor." };
     return cfg;
   }
-  var fileLimit = readLimit_(props.getProperty("MAX_FILE_BYTES"), DEFAULT_MAX_FILE, 1000, 8 * 1024 * 1024);
-  var payloadLimit = readLimit_(props.getProperty("MAX_PAYLOAD_CHARS"), DEFAULT_MAX_PAYLOAD, 10000, 45000000);
-  var totalLimit = readLimit_(props.getProperty("MAX_TOTAL_BYTES"), DEFAULT_MAX_TOTAL, 10000, 40 * 1024 * 1024);
-  if (fileLimit === null || payloadLimit === null || totalLimit === null) {
-    cfg.error = { status: "error", message: "A file-size Script Property is not a number in the allowed range." };
+  cfg.maxFile = readLimit_(props.getProperty("MAX_FILE_BYTES"), DEFAULT_MAX_FILE, 1000, 8 * 1024 * 1024);
+  cfg.maxPayload = readLimit_(props.getProperty("MAX_PAYLOAD_CHARS"), DEFAULT_MAX_PAYLOAD, 10000, 45000000);
+  cfg.maxTotal = readLimit_(props.getProperty("MAX_TOTAL_BYTES"), DEFAULT_MAX_TOTAL, 10000, 40 * 1024 * 1024);
+  if (cfg.maxFile === null || cfg.maxPayload === null || cfg.maxTotal === null) {
+    cfg.error = { status: "error", message: "A file-size Script Property is outside the allowed range." };
     return cfg;
   }
-  cfg.maxFile = fileLimit;
-  cfg.maxPayload = payloadLimit;
-  cfg.maxTotal = totalLimit;
   cfg.folderId = String(props.getProperty("DRIVE_PARENT_FOLDER_ID") || "").trim();
   cfg.sheetId = String(props.getProperty("TRACKER_SHEET_ID") || "").trim();
   cfg.notify = String(props.getProperty("NOTIFY_EMAIL") || "").trim();
+  cfg.samKey = String(props.getProperty("SAM_API_KEY") || "").trim();
+  cfg.bylawsUrl = String(props.getProperty("BYLAWS_URL") || "").trim();
   var missing = [];
   if (!cfg.folderId) missing.push("DRIVE_PARENT_FOLDER_ID");
   if (!cfg.sheetId) missing.push("TRACKER_SHEET_ID");
   if (!cfg.notify) missing.push("NOTIFY_EMAIL");
   if (missing.length) {
-    cfg.error = { status: "error", message: "The credentialing server is missing Script Properties: " + missing.join(", ") + "." };
-    return cfg;
-  }
-  if (!emailOk_(cfg.notify)) {
+    cfg.error = { status: "error", message: "Run setup() in the Apps Script editor, then set " + missing.join(", ") + "." };
+  } else if (!emailOk_(cfg.notify)) {
     cfg.error = { status: "error", message: "NOTIFY_EMAIL is not a single email address." };
-    return cfg;
   }
   return cfg;
 }
@@ -311,11 +157,7 @@ function readLimit_(raw, fallback, min, max) {
   return Math.floor(n);
 }
 
-/**
- * Accepts the raw POST body. Returns {value} or {error}.
- * `value` is safe to persist: known fields only, files already decoded and checked.
- */
-function parseAndValidate_(contents, cfg) {
+function validateSubmission_(contents, cfg) {
   var data;
   try {
     data = JSON.parse(contents);
@@ -327,515 +169,452 @@ function parseAndValidate_(contents, cfg) {
     return { error: { status: "error", message: "The submission could not be read." } };
   }
   if (containsSsnKey_(data)) {
-    return { error: { status: "error", message: "This application does not accept a Social Security number. Remove it and submit again." } };
+    return { error: { status: "error", message: "This application does not accept a Social Security number." } };
   }
   if (typeof data.honeypot !== "string" || data.honeypot !== "") {
     return { error: { status: "error", message: "The application could not be submitted." } };
   }
-
+  var type = applicationType_(data.applicationType);
+  var role = SUMMIT_CONFIG.roles[data.role];
   var errors = [];
-  var role = ROLES[data.role];
+  if (!type) errors.push("Choose an application type.");
   if (!role) errors.push("Choose a role.");
-  var personal = cleanPersonal_(data.personal, role, cfg, errors);
-  var privileges = cleanPrivileges_(data.privileges, data.role, role, errors);
-  var privacyAcceptedAt = cleanStamp_(data.privacyAcceptedAt, cfg, "Privacy notice acceptance");
+  if (!type || !role) return { error: { status: "error", message: "The application could not be accepted.", errors: errors } };
+
+  var requested = Array.isArray(data.privileges) ? data.privileges.map(String) : [];
+  var actions = Array.isArray(data.privilegeActions) ? data.privilegeActions : [];
+  var added = actions.filter(function (item) { return item && item.action === "add"; }).map(function (item) { return String(item.name); });
+  var fluoro = false;
+  if (type.id === "initial" || type.id === "reappointment") fluoro = intersects_(requested, role.fluoroPrivileges);
+  if (type.id === "change") fluoro = intersects_(added, role.fluoroPrivileges);
+  var req = requirementsFor(data.role, type.id, {
+    fluoro: fluoro && type.id !== "change",
+    addedPrivileges: added,
+    addedFluoro: fluoro && type.id === "change",
+    specimenChanged: !!data.specimenChanged
+  });
+  if (!req || req.error) return { error: { status: "error", message: req && req.error ? req.error : "This application type does not apply to the selected role." } };
+
+  var personal = cleanPersonal_(data.personal, role, req, type.id, cfg, errors);
+  cleanTypeFields_(data, req, type.id, role, cfg, errors);
+  var privileges = cleanPrivileges_(data, role, req, errors);
+  var documents = cleanDocuments_(data.documents, req, role, cfg, errors, { count: 0, bytes: 0 });
+  var immunizations = cleanImmunizations_(data.immunizations, req, personal, cfg, errors, documents.bag);
+  var references = cleanReferences_(data.references, req, errors);
+  var questions = cleanQuestions_(data.questions, req, personal, cfg, errors, documents.bag);
+  var signatures = cleanSignatures_(data.signatures, req, personal, cfg, errors, documents.bag);
+  var caqh = req.caqh ? cleanCaqh_(data.caqh, personal, cfg, errors, documents.bag) : null;
+  if (data.privacyAcceptedAt && !cleanStamp_(data.privacyAcceptedAt, cfg)) errors.push("Accept the privacy notice again.");
   if (!data.privacyAcceptedAt) errors.push("Accept the privacy notice.");
-  else if (!privacyAcceptedAt) errors.push("The privacy notice acceptance time is missing or not current. Accept it again.");
-  var esignAcceptedAt = cleanStamp_(data.esignAcceptedAt, cfg, "Electronic signature consent");
-  if (!data.esignAcceptedAt) errors.push("Accept the electronic-signature consent.");
-  else if (!esignAcceptedAt) errors.push("The electronic-signature consent time is missing or not current. Accept it again.");
+  if ((type.id === "initial" || type.id === "reappointment") && !data.bylawsRead) errors.push("Confirm that you have read the Medical Staff Bylaws.");
+  if (documents.bag.count > 80) errors.push("Too many files were attached.");
+  if (documents.bag.bytes > cfg.maxTotal) errors.push("The files together are larger than the upload limit.");
+  if (errors.length) return { error: { status: "error", message: "The application could not be accepted.", errors: errors.slice(0, 40) } };
 
-  var fileBag = { count: 0, bytes: 0 };
-  var documents = cleanDocuments_(data.documents, data.role, role, privileges, personal, cfg, errors, fileBag);
-  var immunizations = cleanImmunizations_(data.immunizations, personal, cfg, errors, fileBag);
-  var references = cleanReferences_(data.references, role, errors);
-  var authorizations = cleanAuthorizations_(data.authorizations, personal, cfg, errors);
-  var attestation = cleanSignature_(data.attestation, personal, cfg);
-  if (!attestation) errors.push("Sign the applicant attestation with your first and last name.");
-  var caqh = cleanCaqh_(data.caqh, role, personal, cfg, errors, fileBag);
-
-  if (fileBag.count > 40) errors.push("Too many files were attached.");
-  if (fileBag.bytes > cfg.maxTotal) errors.push("The files together are larger than the upload limit.");
-
-  if (!personal || !role) {
-    return { error: { status: "error", message: "The application could not be accepted.", errors: errors.slice(0, 30) } };
-  }
-  if (errors.length) {
-    return { error: { status: "error", message: "The application could not be accepted.", errors: errors.slice(0, 30) } };
-  }
-
-  return {
-    value: {
-      role: data.role,
-      roleLabel: role.label,
-      lip: role.lip,
-      personal: personal,
-      privileges: privileges,
-      privacyAcceptedAt: privacyAcceptedAt,
-      esignAcceptedAt: esignAcceptedAt,
-      documents: documents,
-      immunizations: immunizations,
-      references: references,
-      authorizations: authorizations,
-      attestation: attestation,
-      caqh: caqh,
-      clientSubmissionId: clip_(data.clientSubmissionId, 80)
-    }
-  };
+  return { value: {
+    applicationType: type.id, typeLabel: type.label, prefix: type.prefix,
+    role: data.role, roleLabel: role.label, personal: personal, requirements: req,
+    privileges: privileges.names, privilegeActions: privileges.actions, otherProcedures: clip_(data.otherProcedures, 2000),
+    firstAssist: cleanFirstAssist_(data.firstAssist, role, type.id),
+    resignation: cleanResignation_(data.resignation, type.id),
+    changesSince: clip_(data.changesSince, 4000),
+    reason: clip_(data.reason, 4000),
+    providerOnFile: { name: clip_(data.currentProviderName, 120), email: clip_(data.currentProviderEmail, 120).toLowerCase() },
+    specimenChanged: !!data.specimenChanged,
+    documents: documents.list, immunizations: immunizations, references: references, questions: questions,
+    signatures: signatures, caqh: caqh, bylawsRead: !!data.bylawsRead,
+    privacyAcceptedAt: cleanStamp_(data.privacyAcceptedAt, cfg),
+    clientSubmissionId: clip_(data.clientSubmissionId, 80)
+  } };
 }
 
-function cleanPersonal_(raw, role, cfg, errors) {
+function cleanPersonal_(raw, role, req, type, cfg, errors) {
   var p = raw && typeof raw === "object" ? raw : {};
   var personal = {
-    firstName: clip_(p.firstName, 80),
-    middleName: clip_(p.middleName, 80),
-    lastName: clip_(p.lastName, 80),
-    credentials: clip_(p.credentials, 40),
-    email: clip_(p.email, 120).toLowerCase(),
-    phone: clip_(p.phone, 30),
-    dob: clip_(p.dob, 10),
-    address: clip_(p.address, 160),
-    city: clip_(p.city, 80),
-    state: clip_(p.state, 2).toUpperCase(),
-    zip: clip_(p.zip, 10),
-    practice: clip_(p.practice, 160),
-    specialty: clip_(p.specialty, 80),
-    npi: String(p.npi || "").replace(/\D/g, ""),
-    gaps: clip_(p.gaps, 2000),
-    adverse: p.adverse === "Yes" || p.adverse === "No" ? p.adverse : "",
-    adverseDetail: clip_(p.adverseDetail, 5000),
-    malpracticeCarrier: clip_(p.malpracticeCarrier, 160),
-    malpracticePolicy: clip_(p.malpracticePolicy, 40),
+    firstName: clip_(p.firstName, 80), middleName: clip_(p.middleName, 80), lastName: clip_(p.lastName, 80),
+    otherNames: clip_(p.otherNames, 200), credentials: clip_(p.credentials, 40),
+    email: clip_(p.email, 120).toLowerCase(), phone: clip_(p.phone, 30), dob: clip_(p.dob, 10),
+    gender: clip_(p.gender, 40), address: clip_(p.address, 160), city: clip_(p.city, 80),
+    state: clip_(p.state, 2).toUpperCase(), zip: clip_(p.zip, 10), practice: clip_(p.practice, 160),
+    npi: String(p.npi || "").replace(/\D/g, ""), gaps: clip_(p.gaps, 2000),
+    emergencyName: clip_(p.emergencyName, 80), emergencyRelationship: clip_(p.emergencyRelationship, 80),
+    emergencyPhone: clip_(p.emergencyPhone, 30),
+    schools: [],
+    malpracticeCarrier: clip_(p.malpracticeCarrier, 160), malpracticePolicy: clip_(p.malpracticePolicy, 40),
     malpracticeExp: clip_(p.malpracticeExp, 10),
-    malpracticePerOccurrence: money_(p.malpracticePerOccurrence),
-    malpracticeAggregate: money_(p.malpracticeAggregate)
+    malpracticePerOccurrence: money_(p.malpracticePerOccurrence), malpracticeAggregate: money_(p.malpracticeAggregate)
   };
   requireText_(personal.firstName, "Enter your legal first name.", errors);
   requireText_(personal.lastName, "Enter your legal last name.", errors);
   requireText_(personal.credentials, "Enter your credentials.", errors);
   if (!emailOk_(personal.email)) errors.push("Enter a valid email address.");
-  if (digits_(personal.phone).length < 10) errors.push("Enter a phone number with at least 10 digits.");
+  if (digits_(personal.phone).length < 10) errors.push("Enter a phone number.");
   if (!isoDateOk_(personal.dob) || personal.dob > addMonthsIso_(cfg.today, -216) || personal.dob < addMonthsIso_(cfg.today, -1200)) {
-    errors.push("Enter a date of birth. It is used to match practitioner queries. You must be at least 18.");
+    errors.push("Enter a date of birth for a person who is at least 18.");
   }
-  requireText_(personal.address, "Enter a mailing address.", errors);
-  requireText_(personal.city, "Enter a city.", errors);
-  if (!stateOk_(personal.state)) errors.push("Choose a state.");
-  if (!/^\d{5}(-\d{4})?$/.test(personal.zip)) errors.push("Enter a 5-digit ZIP code.");
-  requireText_(personal.specialty, "Enter your specialty.", errors);
-  if (!personal.gaps) errors.push("Describe employment gaps for the past five years, or enter None.");
-  if (!personal.adverse) errors.push("Answer the question about restrictions, investigations, and claims.");
-  if (personal.adverse === "Yes" && personal.adverseDetail.length < 10) {
-    errors.push("Describe the restriction, investigation, or claim.");
+  if (type === "initial" || type === "reappointment") {
+    requireText_(personal.address, "Enter a mailing address.", errors);
+    requireText_(personal.city, "Enter a city.", errors);
+    if (!stateOk_(personal.state)) errors.push("Choose a state.");
+    if (!/^\d{5}(-\d{4})?$/.test(personal.zip)) errors.push("Enter a ZIP code.");
   }
-  if (role && role.lip) {
+  if (role.npiRequired && (type === "initial" || type === "reappointment" || type === "change")) {
     if (!npiOk_(personal.npi)) errors.push("Enter a valid 10-digit NPI.");
+  } else if (personal.npi && !npiOk_(personal.npi)) errors.push("The NPI is not valid.");
+  if (type === "initial") requireText_(personal.gaps, "Describe any gap longer than 6 months, or enter None.", errors);
+  if (req.emergency) {
+    requireText_(personal.emergencyName, "Enter an emergency contact name.", errors);
+    requireText_(personal.emergencyRelationship, "Enter the emergency contact relationship.", errors);
+    if (digits_(personal.emergencyPhone).length < 10) errors.push("Enter an emergency contact phone number.");
+  }
+  if (req.schools) {
+    var incoming = Array.isArray(p.schools) ? p.schools : [];
+    role.schools.forEach(function (school) {
+      var found = null;
+      incoming.forEach(function (item) { if (item && item.id === school.id) found = item; });
+      var name = clip_(found && found.name, 160);
+      var year = clip_(found && found.year, 4);
+      if (!name || !/^\d{4}$/.test(year)) errors.push("Enter " + school.label + " and the year you finished.");
+      personal.schools.push({ id: school.id, label: school.label, name: name, year: year });
+    });
+  }
+  var needsMalpractice = false;
+  req.documents.forEach(function (doc) { if (doc.id === "malpractice" && doc.mode === "required") needsMalpractice = true; });
+  if (needsMalpractice && (type === "initial" || type === "reappointment")) {
     requireText_(personal.malpracticeCarrier, "Enter the malpractice carrier.", errors);
     requireText_(personal.malpracticePolicy, "Enter the malpractice policy number.", errors);
-    if (!isoDateOk_(personal.malpracticeExp) || personal.malpracticeExp < cfg.today) {
-      errors.push("Enter a malpractice expiration date that is still current.");
-    }
-    if (!(personal.malpracticePerOccurrence >= 1000000)) {
-      errors.push("Malpractice limits must be at least $1,000,000 per occurrence.");
-    }
-    if (!(personal.malpracticeAggregate >= 3000000)) {
-      errors.push("Malpractice limits must be at least $3,000,000 aggregate.");
-    }
-  } else if (personal.npi && !npiOk_(personal.npi)) {
-    errors.push("The NPI is not valid. Leave it blank if you do not have one.");
+    if (!isoDateOk_(personal.malpracticeExp) || personal.malpracticeExp < cfg.today) errors.push("Enter a current malpractice expiration date.");
+    if (!(personal.malpracticePerOccurrence >= 1000000)) errors.push("Malpractice limits must be at least $1,000,000 per occurrence.");
+    if (!(personal.malpracticeAggregate >= 3000000)) errors.push("Malpractice limits must be at least $3,000,000 aggregate.");
   }
   return personal;
 }
 
-function cleanPrivileges_(raw, roleId, role, errors) {
-  if (!role) return [];
-  if (!Array.isArray(raw) || raw.length === 0) {
-    errors.push("Select at least one privilege.");
-    return [];
+function cleanTypeFields_(data, req, type, role, cfg, errors) {
+  if (req.providerOnFile) {
+    requireText_(data.currentProviderName, "Enter the provider name currently on file at Summit.", errors);
+    if (!emailOk_(data.currentProviderEmail)) errors.push("Enter the email currently on file at Summit.");
   }
-  var allowed = {};
-  role.privileges.forEach(function (item) { allowed[item] = true; });
-  var seen = {};
-  var out = [];
-  raw.forEach(function (item) {
-    var text = String(item || "");
-    if (!allowed[text] || seen[text]) {
-      errors.push("A requested privilege is not available for this role.");
-      return;
-    }
-    seen[text] = true;
-    out.push(text);
-  });
-  return out;
+  if (req.changesSince) requireText_(data.changesSince, "Describe changes since the last appointment, or enter None.", errors);
+  if (req.reason === "required") requireText_(data.reason, "Enter the reason for this privilege change.", errors);
+  if (type === "resignation") {
+    var resignation = data.resignation || {};
+    if (!isoDateOk_(resignation.effectiveDate) || resignation.effectiveDate < cfg.today) errors.push("Enter an effective date that is today or later.");
+    if (resignation.scope !== "all" && resignation.scope !== "specific") errors.push("Choose whether the resignation covers all privileges or specific ones.");
+    if (!role.privilegeForm && resignation.scope === "specific") errors.push("This role resigns from the whole role.");
+    if (resignation.acknowledged !== true) errors.push("Acknowledge responsibility for records and follow-up already in progress.");
+  }
+  if (role.privilegeForm === "first_assist" && (type === "initial" || type === "reappointment")) {
+    var assist = data.firstAssist || {};
+    if (["Initial", "Reappointment", "Modification"].indexOf(assist.appointmentType) === -1) errors.push("Choose initial, reappointment, or modification on the first-assist form.");
+    requireText_(assist.supervisingPhysician, "Enter the supervising physician.", errors);
+    if (!Array.isArray(assist.tasks) || !assist.tasks.length) errors.push("Request at least one first-assist task.");
+    var namedSurgeon = Array.isArray(assist.surgeons) && assist.surgeons.some(function (row) { return clip_(row && row.name, 120) && clip_(row && row.procedures, 300); });
+    if (!namedSurgeon) errors.push("List at least one supervising surgeon and the procedures.");
+  }
 }
 
-function cleanDocuments_(raw, roleId, role, privileges, personal, cfg, errors, bag) {
-  if (!role) return [];
-  if (!Array.isArray(raw)) {
-    errors.push("Documents are missing.");
-    return [];
+function cleanPrivileges_(data, role, req, errors) {
+  var names = [];
+  var actions = [];
+  if (req.privilegeMode === "request") {
+    var raw = Array.isArray(data.privileges) ? data.privileges : [];
+    var seen = {};
+    raw.forEach(function (item) {
+      var text = String(item || "");
+      if (role.privileges.indexOf(text) === -1 || seen[text]) errors.push("A requested privilege is not on this form.");
+      else { seen[text] = true; names.push(text); }
+    });
+    if (!names.length && role.privilegeForm !== "first_assist") errors.push("Request at least one privilege.");
+    if (namesContainOther_(names) && !clip_(data.otherProcedures, 2000)) errors.push("List the other procedures you are requesting.");
+  } else if (req.privilegeMode === "add-remove") {
+    var incoming = Array.isArray(data.privilegeActions) ? data.privilegeActions : [];
+    var changed = 0;
+    incoming.forEach(function (item) {
+      if (!item || role.privileges.indexOf(String(item.name)) === -1) return;
+      if (item.action !== "add" && item.action !== "remove" && item.action !== "none") return;
+      actions.push({ name: String(item.name), action: item.action });
+      if (item.action === "add" || item.action === "remove") changed++;
+      if (item.action === "add") names.push(String(item.name));
+    });
+    if (!changed) errors.push("Mark at least one privilege to add or remove.");
+  } else if (req.privilegeMode === "resign" && data.resignation && data.resignation.scope === "specific") {
+    var picked = Array.isArray(data.resignation.privileges) ? data.resignation.privileges : [];
+    picked.forEach(function (item) {
+      if (role.privileges.indexOf(String(item)) !== -1) names.push(String(item));
+    });
+    if (!names.length) errors.push("Select the privileges being resigned, or choose all privileges.");
   }
-  var required = role.requiredDocs.slice();
-  if (roleId === "md_neuro" && privilegesNeedFluoro_(privileges)) required.push("fluoro");
-  var ifHeld = {};
-  role.ifHeldDocs.forEach(function (id) { ifHeld[id] = true; });
-  var requiredMap = {};
-  required.forEach(function (id) { requiredMap[id] = true; });
+  return { names: names, actions: actions };
+}
+
+function cleanDocuments_(raw, req, role, cfg, errors, bag) {
   var byId = {};
-  raw.forEach(function (doc) {
-    if (doc && doc.id && !byId[doc.id]) byId[doc.id] = doc;
-  });
-  var ordered = required.concat(role.ifHeldDocs).concat(role.optionalDocs);
-  var seen = {};
-  var out = [];
-  ordered.forEach(function (id) {
-    if (seen[id]) return;
-    seen[id] = true;
-    var spec = DOC[id];
-    var incoming = byId[id] || null;
-    if (!incoming) {
-      if (requiredMap[id] || ifHeld[id]) errors.push(spec.label + " is missing.");
-      return;
-    }
-    var held = incoming.held === null || incoming.held === undefined ? "" : String(incoming.held);
+  if (Array.isArray(raw)) raw.forEach(function (doc) { if (doc && doc.id && !byId[doc.id]) byId[doc.id] = doc; });
+  var list = [];
+  var updating = 0;
+  req.documents.forEach(function (needed) {
+    var spec = SUMMIT_CONFIG.docs[needed.id];
+    var incoming = byId[needed.id] || {};
+    var held = incoming.held === "yes" || incoming.held === "no" ? incoming.held : "";
     var files = Array.isArray(incoming.files) ? incoming.files : [];
-    if (ifHeld[id]) {
-      if (held !== "yes" && held !== "no") {
-        errors.push("Say whether you hold " + spec.label + ".");
-        return;
-      }
-      if (held === "no") {
-        if (files.length) errors.push(spec.label + " is marked not held but includes a file.");
-        out.push({ id: id, label: spec.label, held: "no", number: "", expires: "", files: [] });
-        return;
-      }
-    } else if (held) {
-      errors.push(spec.label + " includes an unexpected answer.");
+    if (needed.mode === "ifHeld") {
+      if (held !== "yes" && held !== "no") { errors.push("Say whether you hold " + spec.label + "."); return; }
+      if (held === "no") { list.push({ id: needed.id, label: spec.label, held: "no", number: "", expires: "", files: [] }); return; }
     }
-    var needed = !!requiredMap[id] || held === "yes";
-    var cleanedFiles = [];
-    if (needed && files.length === 0) errors.push("Upload " + spec.label + ".");
-    if (!needed && files.length === 0) {
-      out.push({ id: id, label: spec.label, held: "", number: "", expires: "", files: [] });
+    if (needed.mode === "optional" && !files.length) return;
+    if (needed.mode === "update" && !incoming.selected && !files.length) return;
+    if ((needed.mode === "required" || held === "yes" || needed.mode === "update") && !files.length) {
+      errors.push("Upload " + spec.label + ".");
       return;
     }
-    cleanedFiles = cleanFiles_(files, spec, spec.label, cfg, errors, bag);
+    if (needed.mode === "update") updating++;
+    var cleaned = cleanFiles_(files, spec, spec.label, cfg, errors, bag);
     var number = clip_(incoming.number, 40);
     var expires = clip_(incoming.expires, 10);
-    if (spec.number && !number) errors.push("Enter the number for " + spec.label + ".");
+    if (spec.number && (needed.mode === "required" || held === "yes") && !number) errors.push("Enter the number for " + spec.label + ".");
     if (spec.dea && number && !deaOk_(number)) errors.push("The DEA number does not look valid.");
-    if (spec.expires && !isoDateOk_(expires)) errors.push("Enter the expiration date for " + spec.label + ".");
-    if (spec.expires && isoDateOk_(expires) && expires < cfg.today) errors.push(spec.label + " is expired.");
-    if (!spec.expires && expires && (!isoDateOk_(expires) || expires < cfg.today)) {
-      errors.push(spec.label + " has an expiration date that is not current.");
+    if (spec.schedules && (needed.mode === "required" || held === "yes") && incoming.schedulesConfirmed !== true) {
+      errors.push("Confirm that the DEA registration includes schedules 2, 2N, 3, 3N, 4, and 5.");
     }
-    out.push({
-      id: id,
-      label: spec.label,
-      held: held,
-      number: number,
-      expires: spec.expires || expires ? expires : "",
-      files: cleanedFiles
-    });
+    if ((spec.expires || needed.mode === "update") && cleaned.length && (!isoDateOk_(expires) || expires < cfg.today)) {
+      errors.push("Enter a current expiration date for " + spec.label + ".");
+    }
+    list.push({ id: needed.id, label: spec.label, held: held, number: number, expires: expires, schedulesConfirmed: incoming.schedulesConfirmed === true, files: cleaned });
   });
-  Object.keys(byId).forEach(function (id) {
-    if (!seen[id]) errors.push("An unexpected document was included.");
-  });
-  return out;
+  if (req.documents.some(function (doc) { return doc.mode === "update"; }) && updating === 0) errors.push("Choose at least one document to update.");
+  return { list: list, bag: bag };
 }
 
-function cleanImmunizations_(raw, personal, cfg, errors, bag) {
-  if (!Array.isArray(raw)) {
-    errors.push("Immunization records are missing.");
-    return [];
-  }
+function cleanImmunizations_(raw, req, personal, cfg, errors, bag) {
+  if (!req.immunizations.length) return [];
   var byId = {};
-  raw.forEach(function (item) {
-    if (item && item.id && !byId[item.id]) byId[item.id] = item;
-  });
+  if (Array.isArray(raw)) raw.forEach(function (item) { if (item && item.id) byId[item.id] = item; });
   var earliest = addMonthsIso_(cfg.today, -12);
-  return IMMUNIZATIONS.map(function (imm) {
-    var incoming = byId[imm.id];
-    if (!incoming) {
-      errors.push(imm.label + " is missing.");
-      return { id: imm.id, label: imm.label, choice: "", date: "", signature: null, files: [] };
-    }
+  return req.immunizations.map(function (id) {
+    var imm = null;
+    SUMMIT_CONFIG.immunizations.forEach(function (item) { if (item.id === id) imm = item; });
+    var incoming = byId[id] || {};
     var choice = incoming.choice === "decline" ? "decline" : (incoming.choice === "upload" ? "upload" : "");
-    if (!choice) errors.push("Choose a record or a declination for " + imm.label + ".");
-    if (choice === "decline" && !imm.declinable) {
-      errors.push(imm.label + " cannot be declined.");
-      choice = "upload";
-    }
+    if (!choice) errors.push("Complete " + imm.label + ".");
+    if (choice === "decline" && !imm.declinable) errors.push(imm.label + " cannot be declined.");
     if (choice === "decline") {
-      var signature = cleanSignature_(incoming.signature, personal, cfg);
-      if (!signature) errors.push("Sign the " + imm.label + " declination with your first and last name.");
-      return { id: imm.id, label: imm.label, choice: "decline", date: "", signature: signature, files: [] };
+      var signature = cleanDrawn_(incoming.signature, personal, cfg, imm.label + " declination", errors, bag, false);
+      return { id: id, label: imm.label, choice: "decline", date: "", signature: signature, files: [] };
     }
-    var files = cleanFiles_(incoming.files || [], { image: false }, imm.label, cfg, errors, bag);
-    if (!files.length) errors.push("Upload a record for " + imm.label + ". Marking it uploaded is not enough.");
+    var files = cleanFiles_(incoming.files || [], {}, imm.label, cfg, errors, bag);
+    if (choice === "upload" && !files.length) errors.push("Upload a record for " + imm.label + ".");
     var date = clip_(incoming.date, 10);
-    if (imm.needsDate) {
-      if (!isoDateOk_(date) || date > cfg.today || date < earliest) {
-        errors.push(imm.label + " must be dated within the past 12 months.");
-      }
+    if (imm.needsDate && (choice === "upload") && (!isoDateOk_(date) || date > cfg.today || date < earliest)) {
+      errors.push(imm.label + " must be dated within the past 12 months.");
     }
-    return { id: imm.id, label: imm.label, choice: "upload", date: imm.needsDate ? date : "", signature: null, files: files };
+    return { id: id, label: imm.label, choice: "upload", date: imm.needsDate ? date : "", signature: null, files: files };
   });
 }
 
-function cleanReferences_(raw, role, errors) {
-  if (!role) return [];
-  if (!Array.isArray(raw) || raw.length !== role.references) {
-    errors.push("Provide " + (role ? role.references : "") + " professional references as contact information, not letters.");
+function cleanReferences_(raw, req, errors) {
+  if (!req.references) return [];
+  if (!Array.isArray(raw) || raw.length !== req.references) {
+    errors.push("Provide " + req.references + " reference contacts.");
     return [];
   }
   return raw.map(function (item, index) {
-    var ref = item && typeof item === "object" ? item : {};
+    var ref = item || {};
     var out = {
-      name: clip_(ref.name, 80),
-      credentials: clip_(ref.credentials, 80),
-      organization: clip_(ref.organization, 160),
-      phone: clip_(ref.phone, 30),
-      email: clip_(ref.email, 120).toLowerCase(),
-      relationship: clip_(ref.relationship, 160),
+      name: clip_(ref.name, 80), credentials: clip_(ref.credentials, 80), organization: clip_(ref.organization, 160),
+      phone: clip_(ref.phone, 30), email: clip_(ref.email, 120).toLowerCase(), relationship: clip_(ref.relationship, 160),
       yearsKnown: clip_(ref.yearsKnown, 4)
     };
     var n = index + 1;
-    requireText_(out.name, "Enter the name for reference " + n + ".", errors);
-    requireText_(out.credentials, "Enter the credentials for reference " + n + ".", errors);
-    requireText_(out.organization, "Enter the organization for reference " + n + ".", errors);
+    requireText_(out.name, "Enter reference " + n + ".", errors);
     if (digits_(out.phone).length < 10) errors.push("Enter a phone number for reference " + n + ".");
-    if (!emailOk_(out.email)) errors.push("Enter an email address for reference " + n + ".");
+    if (!emailOk_(out.email)) errors.push("Enter an email for reference " + n + ".");
     requireText_(out.relationship, "Enter how you know reference " + n + ".", errors);
-    if (!/^\d{1,2}$/.test(out.yearsKnown) || Number(out.yearsKnown) < 1 || Number(out.yearsKnown) > 60) {
-      errors.push("Enter how many years you have known reference " + n + ".");
-    }
     return out;
   });
 }
 
-function cleanAuthorizations_(raw, personal, cfg, errors) {
+function cleanQuestions_(raw, req, personal, cfg, errors, bag) {
+  if (!req.questionnaire) return [];
   var byId = {};
-  if (Array.isArray(raw)) {
-    raw.forEach(function (item) {
-      if (item && item.id && !byId[item.id]) byId[item.id] = item;
-    });
-  }
-  return AUTHORIZATIONS.map(function (pair) {
-    var incoming = byId[pair[0]];
-    var signature = cleanSignature_(incoming, personal, cfg);
-    if (!signature) errors.push("Sign " + pair[1] + " with your first and last name.");
-    return {
-      id: pair[0],
-      title: pair[1],
-      signedBy: signature ? signature.signedBy : "",
-      signedAt: signature ? signature.signedAt : ""
-    };
+  if (Array.isArray(raw)) raw.forEach(function (item) { if (item && item.id) byId[item.id] = item; });
+  return SUMMIT_CONFIG.healthQuestions.map(function (question) {
+    var incoming = byId[question.id] || {};
+    var answer = incoming.answer === "Yes" || incoming.answer === "No" ? incoming.answer : "";
+    if (!answer) errors.push("Answer: " + question.text);
+    var explanation = clip_(incoming.explanation, 4000);
+    if (answer === "Yes" && explanation.length < 10) errors.push("Explain: " + question.text);
+    var files = answer === "Yes" ? cleanFiles_(incoming.files || [], {}, "Explanation for question " + question.id, cfg, errors, bag) : [];
+    return { id: question.id, text: question.text, answer: answer, explanation: explanation, files: files };
   });
 }
 
-function cleanCaqh_(raw, role, personal, cfg, errors, bag) {
-  if (!role || !role.lip) {
-    if (raw && typeof raw === "object" && (raw.number || raw.file || raw.signedBy)) {
-      errors.push("CAQH is not used for this role.");
+function cleanSignatures_(raw, req, personal, cfg, errors, bag) {
+  var incoming = raw && typeof raw === "object" ? raw : {};
+  var out = {};
+  req.signatures.forEach(function (id) {
+    if (id === "caqh") return;
+    var label = signatureLabel_(id);
+    var signature = cleanDrawn_(incoming[id], personal, cfg, label, errors, bag, id === "cme");
+    if (id === "specimen" && signature) {
+      signature.initials = cleanPng_((incoming[id] || {}).initials, "Initials specimen", errors, bag, cfg);
+      signature.credentials = clip_((incoming[id] || {}).credentials, 40);
+      signature.licenseNumber = clip_((incoming[id] || {}).licenseNumber, 40);
+      if (!signature.credentials) errors.push("Enter the credentials on the signature specimen.");
+      if (personal && !signature.licenseNumber && reqHasLicense_(req)) errors.push("Enter the Nevada license number on the signature specimen.");
     }
-    return null;
-  }
+    if (id === "cme" && signature && !(Number((incoming[id] || {}).hours) > 0)) errors.push("Enter the CME or CEU hours for this cycle.");
+    if (signature && id === "cme") signature.hours = String((incoming[id] || {}).hours || "");
+    out[id] = signature;
+  });
+  return out;
+}
+
+function cleanCaqh_(raw, personal, cfg, errors, bag) {
   var c = raw && typeof raw === "object" ? raw : {};
   var number = String(c.number || "").replace(/\D/g, "");
   if (!/^\d{6,12}$/.test(number)) errors.push("Enter the CAQH provider ID.");
   var attestDate = clip_(c.attestDate, 10);
-  if (!isoDateOk_(attestDate) || attestDate > cfg.today || attestDate < addDaysIso_(cfg.today, -30)) {
-    errors.push("The CAQH re-attestation date must be within the past 30 days.");
+  if (!isoDateOk_(attestDate) || attestDate > cfg.today || attestDate < addDaysIso_(cfg.today, -120)) {
+    errors.push("The CAQH re-attestation date must be within the past 120 days.");
   }
-  var files = cleanFiles_(c.file ? [c.file] : [], { image: false }, "CAQH summary", cfg, errors, bag);
+  var files = cleanFiles_(c.file ? [c.file] : [], {}, "CAQH summary", cfg, errors, bag);
   if (!files.length) errors.push("Upload the CAQH application summary.");
-  var signature = cleanSignature_(c, personal, cfg);
-  if (!signature) errors.push("Sign the CAQH attestation with your first and last name.");
-  return {
-    number: number,
-    attestDate: attestDate,
-    signedBy: signature ? signature.signedBy : "",
-    signedAt: signature ? signature.signedAt : "",
-    file: files[0] || null
-  };
+  var signature = cleanDrawn_(c, personal, cfg, "CAQH attestation", errors, bag, false);
+  return { number: number, attestDate: attestDate, signedBy: signature ? signature.signedBy : "", signedAt: signature ? signature.signedAt : "", drawing: signature ? signature.drawing : null, file: files[0] || null };
 }
 
-function cleanSignature_(raw, personal, cfg) {
-  if (!raw || typeof raw !== "object") return null;
+function cleanDrawn_(raw, personal, cfg, label, errors, bag, allowHours) {
+  if (!raw || typeof raw !== "object") { errors.push("Sign " + label + "."); return null; }
   var signedBy = clip_(raw.signedBy || raw.name, 120).replace(/\s+/g, " ").trim();
   var signedAt = cleanStamp_(raw.signedAt, cfg);
-  if (!signedBy || !signedAt || !personal) return null;
-  if (!includesName_(signedBy, personal.firstName) || !includesName_(signedBy, personal.lastName)) return null;
-  return { signedBy: signedBy, signedAt: signedAt };
+  if (!signedBy || !includesName_(signedBy, personal.firstName) || !includesName_(signedBy, personal.lastName)) {
+    errors.push("Sign " + label + " with your first and last name.");
+  }
+  if (!signedAt) errors.push("The time for " + label + " is missing or not current. Sign it again.");
+  var drawing = cleanPng_(raw.drawing, label, errors, bag, cfg);
+  if (!drawing) errors.push("Draw your signature for " + label + ".");
+  return { signedBy: signedBy, signedAt: signedAt || "", drawing: drawing, hours: allowHours ? clip_(raw.hours, 8) : "" };
 }
 
-function cleanStamp_(value, cfg) {
-  var text = String(value || "");
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(text)) return "";
-  var time = Date.parse(text);
-  if (isNaN(time)) return "";
-  if (time > cfg.now + 5 * 60 * 1000) return "";
-  if (time < cfg.now - 7 * 24 * 60 * 60 * 1000) return "";
-  return new Date(time).toISOString();
+function cleanPng_(raw, label, errors, bag, cfg) {
+  if (!raw) return null;
+  var data = typeof raw === "string" ? raw : (raw.data || "");
+  var file = cleanOneFile_({ name: label.replace(/\s+/g, "-") + ".png", data: data }, { image: true }, label, cfg, errors);
+  if (!file) return null;
+  if (file.mime !== "image/png") { errors.push(label + " must be a drawn signature image."); return null; }
+  if (bag) { bag.count++; bag.bytes += file.bytes.length; }
+  return file;
 }
 
 function cleanFiles_(files, spec, label, cfg, errors, bag) {
-  if (!Array.isArray(files)) {
-    errors.push(label + " could not be read.");
-    return [];
-  }
-  if (files.length > 5) {
-    errors.push(label + " has too many files.");
-    return [];
-  }
+  if (!Array.isArray(files) || !files.length) return [];
+  if (files.length > 5) { errors.push(label + " has too many files."); return []; }
   var out = [];
   files.forEach(function (file) {
     var one = cleanOneFile_(file, spec, label, cfg, errors);
     if (!one) return;
-    bag.count += 1;
-    bag.bytes += one.bytes.length;
+    bag.count++; bag.bytes += one.bytes.length;
     out.push(one);
   });
   return out;
 }
 
 function cleanOneFile_(file, spec, label, cfg, errors) {
-  if (!file || typeof file !== "object") {
-    errors.push(label + " could not be read.");
-    return null;
-  }
-  var name = safeName_(file.name || "file");
-  var data = String(file.data || "").replace(/\s/g, "");
+  if (!file || typeof file !== "object" && typeof file !== "string") { errors.push(label + " could not be read."); return null; }
+  var source = typeof file === "string" ? { name: "file.png", data: file } : file;
+  var name = safeName_(source.name || "file");
+  var data = String(source.data || "").replace(/\s/g, "");
   var marker = data.indexOf(",");
   if (data.slice(0, 5) === "data:" && marker !== -1) data = data.slice(marker + 1);
-  if (!/^[A-Za-z0-9+/]+=*$/.test(data) || data.length < 8) {
-    errors.push(label + " could not be read.");
-    return null;
-  }
-  if (data.length > Math.ceil(cfg.maxFile * 4 / 3) + 8) {
-    errors.push(label + " is larger than the file size limit.");
-    return null;
-  }
+  if (!/^[A-Za-z0-9+/]+=*$/.test(data) || data.length < 8) { errors.push(label + " could not be read."); return null; }
+  if (data.length > Math.ceil(cfg.maxFile * 4 / 3) + 8) { errors.push(label + " is larger than the file size limit."); return null; }
   var bytes;
-  try {
-    bytes = Utilities.base64Decode(data);
-  } catch (err) {
-    console.error(err);
-    errors.push(label + " could not be read.");
-    return null;
-  }
-  if (!bytes || bytes.length > cfg.maxFile || bytes.length < 8) {
-    errors.push(label + " is empty or larger than the file size limit.");
-    return null;
-  }
+  try { bytes = Utilities.base64Decode(data); } catch (err) { console.error(err); errors.push(label + " could not be read."); return null; }
+  if (!bytes || bytes.length > cfg.maxFile || bytes.length < 8) { errors.push(label + " is empty or larger than the file size limit."); return null; }
   var sniffed = sniffMime_(bytes);
-  var ext = extOf_(name);
-  var expected = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" }[ext];
-  if (!sniffed || sniffed !== expected) {
-    errors.push(label + " must be a PDF, JPEG, or PNG, and the file contents must match the name.");
-    return null;
-  }
-  if (spec && spec.image && sniffed === "application/pdf") {
-    errors.push("The badge photo must be a JPEG or PNG.");
-    return null;
-  }
+  var expected = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" }[extOf_(name)];
+  if (!sniffed || sniffed !== expected) { errors.push(label + " must be a PDF, JPEG, or PNG whose contents match the file name."); return null; }
+  if (spec && spec.image && sniffed === "application/pdf") { errors.push(label + " must be a JPEG or PNG."); return null; }
   return { name: name, mime: sniffed, bytes: bytes };
 }
 
 function persist_(value, cfg) {
   var parent = DriveApp.getFolderById(cfg.folderId);
-  if (isPublic_(parent)) {
-    fail_("The credentialing file storage is not private. The application was not saved. Please contact the administrator at " + ADMIN_EMAIL + ".");
-  }
-  var folderName = safeName_(value.reference + " - " + value.personal.lastName + ", " + value.personal.firstName + " - " + value.roleLabel);
-  var folder = parent.createFolder(folderName);
+  assertOwnerOnly_(parent, "Drive folder");
+  var folder = parent.createFolder(safeName_(value.reference + " - " + value.personal.lastName + ", " + value.personal.firstName + " - " + value.roleLabel));
   try {
     lockDown_(folder);
     try { folder.setShareableByEditors(false); } catch (err) { console.error(err); }
-    try { folder.setDescription("Credentialing file " + value.reference + ". Do not share publicly."); } catch (err) { console.error(err); }
-    value.documents.forEach(function (doc) {
-      doc.links = saveFiles_(folder, doc.id, doc.files);
-    });
-    value.immunizations.forEach(function (imm) {
-      imm.links = saveFiles_(folder, imm.id, imm.files);
-    });
-    if (value.caqh && value.caqh.file) {
-      value.caqh.link = saveFiles_(folder, "caqh", [value.caqh.file])[0] || "";
-    }
+    saveAllFiles_(folder, value);
   } catch (err) {
     try { folder.setTrashed(true); } catch (trashErr) { console.error(trashErr); }
     throw err;
   }
-
   var received = new Date();
   var receivedIso = received.toISOString();
   var receivedDisplay = Utilities.formatDate(received, ZONE, "yyyy-MM-dd HH:mm:ss z");
-  var emailSent = false;
   try {
-    sendNotice_(cfg, value, folder.getUrl(), receivedDisplay);
-    emailSent = true;
-  } catch (err) {
-    console.error(err && err.stack ? err.stack : err);
-  }
-  try {
-    writeTracker_(cfg.sheetId, value, receivedIso, receivedDisplay, folder.getUrl(), emailSent);
+    writeTracker_(cfg, value, receivedIso, receivedDisplay, folder.getUrl());
   } catch (err) {
     if (err && err.clientSafe) throw err;
-    console.error("Sheet update failed for " + value.reference + " folder " + folder.getUrl());
     console.error(err && err.stack ? err.stack : err);
-    var sheetErr = new Error("The application folder was saved as " + value.reference + ", but the tracker spreadsheet could not be updated. Email the administrator at " + ADMIN_EMAIL + " and do not submit again.");
+    var sheetErr = new Error("The folder was saved as " + value.reference + ", but the tracker could not be updated. Email " + ADMIN_EMAIL + " and do not submit again.");
     sheetErr.clientSafe = true;
     sheetErr.referenceNumber = value.reference;
     throw sheetErr;
   }
-  return {
-    status: "received",
-    referenceNumber: value.reference,
-    receivedAt: receivedIso,
-    emailSent: emailSent
-  };
+  var emailSent = false;
+  try { sendNotice_(cfg, value, folder.getUrl(), receivedDisplay); emailSent = true; } catch (err) { console.error(err); }
+  try { enqueueChecks_(value.reference); } catch (err) { console.error(err); }
+  return { status: "received", referenceNumber: value.reference, receivedAt: receivedIso, emailSent: emailSent, applicationType: value.applicationType };
+}
+
+function saveAllFiles_(folder, value) {
+  value.documents.forEach(function (doc) { doc.links = saveFiles_(folder, doc.id, doc.files); });
+  value.immunizations.forEach(function (imm) { imm.links = saveFiles_(folder, imm.id, imm.files); });
+  value.questions.forEach(function (question) { question.links = saveFiles_(folder, question.id, question.files); });
+  if (value.caqh && value.caqh.file) value.caqh.link = saveFiles_(folder, "caqh", [value.caqh.file])[0] || "";
+  Object.keys(value.signatures).forEach(function (id) {
+    var signature = value.signatures[id];
+    if (!signature) return;
+    if (signature.drawing) signature.drawingLink = saveFiles_(folder, "signature-" + id, [signature.drawing])[0] || "";
+    if (signature.initials) signature.initialsLink = saveFiles_(folder, "initials-specimen", [signature.initials])[0] || "";
+  });
+  if (value.caqh && value.caqh.drawing) value.caqh.drawingLink = saveFiles_(folder, "signature-caqh", [value.caqh.drawing])[0] || "";
 }
 
 function saveFiles_(folder, id, files) {
   var links = [];
   (files || []).forEach(function (file) {
-    var blob = Utilities.newBlob(file.bytes, file.mime, safeName_(id + " - " + file.name));
-    var created = folder.createFile(blob);
+    var created = folder.createFile(Utilities.newBlob(file.bytes, file.mime, safeName_(id + " - " + file.name)));
     lockDown_(created);
     links.push(created.getUrl());
   });
   return links;
 }
 
-function writeTracker_(sheetId, value, receivedIso, receivedDisplay, folderUrl, emailSent) {
-  var ss = SpreadsheetApp.openById(sheetId);
-  var applicant = value.personal.lastName + ", " + value.personal.firstName + (value.personal.credentials ? ", " + value.personal.credentials : "");
+function writeTracker_(cfg, value, receivedIso, receivedDisplay, folderUrl) {
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
   var lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (err) { console.error(err); fail_("The credentialing server is busy. Wait a minute and submit again."); }
   try {
-    lock.waitLock(20000);
-  } catch (err) {
-    console.error(err);
-    fail_("The credentialing server is busy. Please wait a minute and submit again.");
-  }
-  try {
-    writeRows_(ensureSheet_(ss, "Applications", APPLICATION_HEADERS), APPLICATION_HEADERS, [
-      applicationRow_(value, receivedIso, receivedDisplay, folderUrl, emailSent)
-    ]);
-    writeRows_(ensureSheet_(ss, "Verification Log", VERIFICATION_HEADERS), VERIFICATION_HEADERS,
-      verificationRows_(value, applicant));
-    writeRows_(ensureSheet_(ss, "Expirations", EXPIRATION_HEADERS), EXPIRATION_HEADERS,
-      expirationRows_(value, applicant));
-  } finally {
-    lock.releaseLock();
-  }
+    writeRows_(ensureSheet_(ss, "Applications", APPLICATION_HEADERS), APPLICATION_HEADERS, [applicationRow_(value, receivedIso, receivedDisplay, folderUrl)]);
+    if (value.applicationType === "initial" || value.applicationType === "reappointment") {
+      writeRows_(ensureSheet_(ss, "Verification Log", VERIFICATION_HEADERS), VERIFICATION_HEADERS, manualRows_(value));
+    }
+    var expirationSheet = ensureSheet_(ss, "Expirations", EXPIRATION_HEADERS);
+    if (value.applicationType === "document_update") updateExpirations_(expirationSheet, value);
+    else writeRows_(expirationSheet, EXPIRATION_HEADERS, expirationRows_(value));
+    writeRows_(ensureSheet_(ss, "NPDB Query Prep", NPDB_HEADERS), NPDB_HEADERS, [npdbRow_(value, receivedDisplay)]);
+  } finally { lock.releaseLock(); }
 }
 
-function applicationRow_(value, receivedIso, receivedDisplay, folderUrl, emailSent) {
+function applicationRow_(value, receivedIso, receivedDisplay, folderUrl) {
   var p = value.personal;
-  var limits = p.malpracticePerOccurrence ? "$" + p.malpracticePerOccurrence + " / $" + p.malpracticeAggregate : "";
   var row = {};
   row["Reference Number"] = value.reference;
+  row["Application Type"] = value.typeLabel;
   row["Submitted At"] = receivedDisplay;
   row["Submitted At ISO"] = receivedIso;
   row["Client Submission Id"] = value.clientSubmissionId;
@@ -844,156 +623,380 @@ function applicationRow_(value, receivedIso, receivedDisplay, folderUrl, emailSe
   row["First Name"] = p.firstName;
   row["Middle Name"] = p.middleName;
   row["Last Name"] = p.lastName;
-  row["Credentials"] = p.credentials;
-  row["Email"] = p.email;
-  row["Phone"] = p.phone;
+  row["Other Names"] = p.otherNames;
+  row.Credentials = p.credentials;
+  row.Email = p.email;
+  row.Phone = p.phone;
   row["Date of Birth"] = p.dob;
+  row.Gender = p.gender;
   row["Mailing Address"] = p.address;
-  row["City"] = p.city;
-  row["State"] = p.state;
-  row["ZIP"] = p.zip;
-  row["Practice"] = p.practice;
-  row["Specialty"] = p.specialty;
-  row["NPI"] = p.npi;
-  row["License and Credential Numbers"] = credentialSummary_(value.documents);
-  row["DEA"] = heldSummary_(value.documents, "dea");
+  row.City = p.city;
+  row.State = p.state;
+  row.ZIP = p.zip;
+  row.Practice = p.practice;
+  row.NPI = p.npi;
+  row.DEA = heldSummary_(value.documents, "dea");
   row["Nevada Pharmacy Registration"] = heldSummary_(value.documents, "nv_pharmacy");
+  row["License and Credential Numbers"] = credentialSummary_(value.documents);
   row["Malpractice Carrier"] = p.malpracticeCarrier;
   row["Malpractice Policy Number"] = p.malpracticePolicy;
   row["Malpractice Expiration"] = p.malpracticeExp;
-  row["Malpractice Limits"] = limits;
+  row["Malpractice Limits"] = p.malpracticePerOccurrence ? "$" + p.malpracticePerOccurrence + " / $" + p.malpracticeAggregate : "";
   row["Employment Gaps"] = p.gaps;
-  row["Adverse History"] = p.adverse;
-  row["Adverse Detail"] = p.adverse === "Yes" ? p.adverseDetail : "";
-  row["Privileges Requested"] = value.privileges.join("\n");
-  row["Immunizations"] = immunizationSummary_(value.immunizations);
-  row["Documents"] = documentSummary_(value.documents);
-  row["References"] = referenceSummary_(value.references);
+  row["Changes Since Last Appointment"] = value.changesSince;
+  row["Current Provider Name"] = value.providerOnFile.name;
+  row["Current Provider Email"] = value.providerOnFile.email;
+  row["Emergency Contact"] = [p.emergencyName, p.emergencyRelationship, p.emergencyPhone].filter(Boolean).join(", ");
+  row.Schools = p.schools.map(function (school) { return school.label + ": " + school.name + " (" + school.year + ")"; }).join("\n");
+  row["Privileges Requested"] = privilegeText_(value);
+  row["Other Procedures"] = value.otherProcedures;
+  row.Immunizations = value.immunizations.map(function (imm) { return imm.label + " | " + imm.choice + (imm.date ? " | " + imm.date : ""); }).join("\n");
+  row.Documents = value.documents.map(function (doc) { return doc.label + (doc.expires ? " expires " + doc.expires : "") + (doc.held === "no" ? " | not held" : ""); }).join("\n");
+  row.References = value.references.map(function (ref) { return ref.name + ", " + ref.email; }).join("\n");
+  row["Health Questionnaire"] = value.questions.map(function (q) { return q.answer + " — " + q.text + (q.explanation ? " " + q.explanation : ""); }).join("\n");
   row["CAQH Number"] = value.caqh ? value.caqh.number : "";
   row["CAQH Re-attestation Date"] = value.caqh ? value.caqh.attestDate : "";
   row["CAQH Signature"] = value.caqh ? value.caqh.signedBy : "";
   row["CAQH Signed At"] = value.caqh ? value.caqh.signedAt : "";
   row["Privacy Notice Accepted At"] = value.privacyAcceptedAt;
-  row["ESIGN Consent Accepted At"] = value.esignAcceptedAt;
-  row["Authorization Signatures"] = value.authorizations.map(function (item) {
-    return item.title + " | " + item.signedBy + " | " + item.signedAt;
-  }).join("\n");
-  row["Applicant Attestation"] = value.attestation.signedBy;
-  row["Applicant Attestation Signed At"] = value.attestation.signedAt;
+  row["ESIGN Consent Accepted At"] = (value.signatures.esign && value.signatures.esign.signedAt) || (value.signatures.resignation && value.signatures.resignation.signedAt) || "";
+  row["Signature Log"] = signatureLog_(value);
   row["Drive Folder URL"] = folderUrl;
-  row["Notification Email Sent"] = emailSent ? "Yes" : "No";
-  row["Status"] = "Received";
+  row["Notification Email Sent"] = "No";
+  row["Client IP"] = "unavailable";
+  row["Check Payload"] = JSON.stringify(checkPayload_(value));
+  row.Status = "Received";
   return row;
 }
 
-function verificationRows_(value, applicant) {
-  return VERIFICATION_CHECKS.map(function (check) {
+function manualRows_(value) {
+  var name = value.personal.lastName + ", " + value.personal.firstName;
+  return MANUAL_CHECKS.map(function (check) {
     return {
-      "Reference Number": value.reference,
-      "Applicant Name": applicant,
-      "Role": value.roleLabel,
-      "Check": check,
-      "Applies": appliesFor_(check, value),
-      "Date Checked": "",
-      "Checked By": "",
-      "Result": "",
-      "Notes": "Pending"
+      "Reference Number": value.reference, "Applicant Name": name, "Role": value.roleLabel, "Check": check,
+      "Applies": appliesManual_(check, value), "Date Checked": "", "Checked By": "", "Result": "", "Details": "", "Source URL": "", "Notes": "Pending"
     };
   });
 }
 
-function appliesFor_(check, value) {
-  if (check === "DEA") return heldApplies_(value, "dea");
-  if (check === "Nevada Board of Pharmacy") return heldApplies_(value, "nv_pharmacy");
-  if (check === "Board certification") {
-    if (value.lip) return "Yes";
-    if (value.role === "rad_tech" || value.role === "surgical_tech") return "Yes — certification body";
-    return "No";
-  }
-  if (check === "NPDB" || check === "Malpractice and claims history") return value.lip ? "Yes" : "No";
-  return "Yes";
-}
-
-function heldApplies_(value, id) {
-  var role = ROLES[value.role];
-  var required = role.requiredDocs.indexOf(id) !== -1;
-  var optionalHeld = role.ifHeldDocs.indexOf(id) !== -1;
-  if (required) return "Yes";
-  if (!optionalHeld) return "No";
-  var doc = findDoc_(value.documents, id);
-  if (doc && doc.held === "yes") return "Yes";
-  return "Verify the applicant's statement that none is held";
-}
-
-function expirationRows_(value, applicant) {
+function expirationRows_(value) {
   var rows = [];
+  var name = value.personal.lastName + ", " + value.personal.firstName;
   function add(item, date, notes) {
     if (!date) return;
-    rows.push({
-      "Reference Number": value.reference,
-      "Applicant Name": applicant,
-      "Item": item,
-      "Expiration or Due Date": date,
-      "Status": "On file",
-      "Notes": notes || ""
-    });
+    rows.push({ "Reference Number": value.reference, "Applicant Name": name, "Email": value.personal.email, "Item": item, "Expiration or Due Date": asDate_(date), "Status": "On file", "Notes": notes || "" });
   }
-  value.documents.forEach(function (doc) {
-    if (doc.held === "no" || !doc.expires) return;
-    add(doc.label, doc.expires, doc.number ? "Number " + doc.number : "");
-  });
+  value.documents.forEach(function (doc) { if (doc.held !== "no") add(doc.label, doc.expires, doc.number ? "Number " + doc.number : ""); });
   if (value.personal.malpracticeExp) add("Malpractice policy", value.personal.malpracticeExp, value.personal.malpracticeCarrier);
   value.immunizations.forEach(function (imm) {
     if (imm.id === "tb" && imm.date) add("Tuberculosis test due", addMonthsIso_(imm.date, 12), "Test date " + imm.date);
     if (imm.id === "flu" && imm.choice === "upload" && imm.date) add("Influenza due", addMonthsIso_(imm.date, 12), "Given " + imm.date);
-    if (imm.id === "flu" && imm.choice === "decline" && imm.signature) {
-      rows.push({
-        "Reference Number": value.reference,
-        "Applicant Name": applicant,
-        "Item": "Influenza",
-        "Expiration or Due Date": "",
-        "Status": "Declined",
-        "Notes": "Signed " + imm.signature.signedBy + " at " + imm.signature.signedAt
-      });
-    }
   });
   return rows;
 }
 
-function sendNotice_(cfg, value, folderUrl, receivedDisplay) {
+function updateExpirations_(sheet, value) {
+  var width = Math.max(sheet.getLastColumn(), EXPIRATION_HEADERS.length);
+  var all = sheet.getLastRow() ? sheet.getRange(1, 1, sheet.getLastRow(), width).getValues() : [EXPIRATION_HEADERS];
+  var header = all[0];
+  var emailCol = header.indexOf("Email");
+  var itemCol = header.indexOf("Item");
+  var dateCol = header.indexOf("Expiration or Due Date");
+  var statusCol = header.indexOf("Status");
+  var notesCol = header.indexOf("Notes");
+  value.documents.forEach(function (doc) {
+    if (!doc.expires) return;
+    var found = -1;
+    for (var i = 1; i < all.length; i++) {
+      if (String(all[i][emailCol]).toLowerCase() === value.personal.email && String(all[i][itemCol]) === doc.label) found = i;
+    }
+    if (found > 0) {
+      if (dateCol >= 0) sheet.getRange(found + 1, dateCol + 1).setValue(asDate_(doc.expires));
+      if (statusCol >= 0) sheet.getRange(found + 1, statusCol + 1).setValue("Renewed");
+      if (notesCol >= 0) sheet.getRange(found + 1, notesCol + 1).setValue("Updated by " + value.reference);
+    } else {
+      writeRows_(sheet, EXPIRATION_HEADERS, [{
+        "Reference Number": value.reference, "Applicant Name": value.personal.lastName + ", " + value.personal.firstName,
+        "Email": value.personal.email, "Item": doc.label, "Expiration or Due Date": asDate_(doc.expires), "Status": "Renewed", "Notes": "New from " + value.reference
+      }]);
+    }
+  });
+}
+
+function npdbRow_(value, receivedDisplay) {
   var p = value.personal;
-  var subject = oneLine_("Credentialing application " + value.reference + " — " + p.lastName + ", " + p.firstName);
-  var body = [
+  var gender = { Female: "F", Male: "M" }[p.gender] || (p.gender ? "U" : "");
+  return {
+    "Reference Number": value.reference, "Applicant Name": p.lastName + ", " + p.firstName, "Role": value.roleLabel,
+    "Prepared At": receivedDisplay, "First Name": p.firstName, "Middle Name": p.middleName, "Last Name": p.lastName,
+    "Other Names": p.otherNames, "Gender": gender, "Date of Birth": p.dob, "NPI": p.npi, "Specialty": value.roleLabel,
+    "Address": p.address, "City": p.city, "State": p.state, "ZIP": p.zip,
+    "Licenses": credentialSummary_(value.documents), "DEA": heldSummary_(value.documents, "dea"),
+    "Schools": p.schools.map(function (school) { return school.label + ": " + school.name + " " + school.year; }).join("; "),
+    "Email": p.email, "Phone": p.phone,
+    "Notes": "Copy into an NPDB one-time query. This application does not call NPDB."
+  };
+}
+
+function sendNotice_(cfg, value, folderUrl, receivedDisplay) {
+  var prep = npdbRow_(value, receivedDisplay);
+  var lines = [
     "A credentialing application was submitted.",
-    "",
     "Reference: " + value.reference,
-    "Submitted: " + receivedDisplay,
-    "Applicant: " + p.lastName + ", " + p.firstName + ", " + p.credentials,
+    "Type: " + value.typeLabel,
+    "Applicant: " + value.personal.lastName + ", " + value.personal.firstName + ", " + value.personal.credentials,
     "Role: " + value.roleLabel,
-    "Email: " + p.email,
-    "Phone: " + p.phone,
-    "Privileges requested: " + value.privileges.length,
+    "Email: " + value.personal.email,
     "Folder: " + folderUrl,
     "",
-    "The Applications tab has document links, signature names, and signature times.",
-    "The Verification Log has a row for each primary-source check. Enter the date and who checked it.",
-    "The Expirations tab lists dates from the application.",
-    "",
-    "Date of birth and the rest of the file are in the private tracker, not in this email."
-  ].join("\n");
-  var options = { to: cfg.notify, subject: subject, body: body };
-  if (emailOk_(p.email)) options.replyTo = p.email;
-  MailApp.sendEmail(options);
+    "NPDB Query Prep (not submitted to NPDB):",
+    "Name: " + prep["First Name"] + " " + prep["Middle Name"] + " " + prep["Last Name"],
+    "Other names: " + prep["Other Names"],
+    "Gender code: " + prep.Gender,
+    "DOB: " + prep["Date of Birth"],
+    "NPI: " + prep.NPI,
+    "Specialty: " + prep.Specialty,
+    "Address: " + [prep.Address, prep.City, prep.State, prep.ZIP].filter(Boolean).join(", "),
+    "Licenses: " + prep.Licenses,
+    "DEA: " + prep.DEA,
+    "Schools: " + prep.Schools
+  ];
+  MailApp.sendEmail({ to: cfg.notify, subject: oneLine_(value.reference + " " + value.typeLabel + " — " + value.personal.lastName), body: lines.join("\n"), replyTo: value.personal.email });
+}
+
+function enqueueChecks_(reference) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var queue = [];
+    try { queue = JSON.parse(props.getProperty("CHECK_QUEUE") || "[]"); } catch (err) { console.error(err); queue = []; }
+    queue.push(reference);
+    props.setProperty("CHECK_QUEUE", JSON.stringify(queue.slice(-100)));
+    var exists = ScriptApp.getProjectTriggers().some(function (trigger) { return trigger.getHandlerFunction() === "runQueuedChecks"; });
+    if (!exists) ScriptApp.newTrigger("runQueuedChecks").timeBased().after(60 * 1000).create();
+  } finally { lock.releaseLock(); }
+}
+
+function runQueuedChecks() {
+  var props = PropertiesService.getScriptProperties();
+  var queue = [];
+  try { queue = JSON.parse(props.getProperty("CHECK_QUEUE") || "[]"); } catch (err) { console.error(err); }
+  props.deleteProperty("CHECK_QUEUE");
+  queue.forEach(function (reference) {
+    try { runChecksForReference_(reference); } catch (err) { console.error(err); }
+  });
+  ScriptApp.getProjectTriggers().forEach(function (trigger) {
+    if (trigger.getHandlerFunction() === "runQueuedChecks") ScriptApp.deleteTrigger(trigger);
+  });
+}
+
+function refreshLeieMonthly() { fetchLeie_(true); }
+function rescreenActiveMonthly() {
+  var cfg = readConfig_();
+  if (cfg.error) return;
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var sheet = ss.getSheetByName("Applications");
+  if (!sheet || sheet.getLastRow() < 2) return;
+  var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
+  var header = values[0];
+  var statusCol = header.indexOf("Status");
+  var refCol = header.indexOf("Reference Number");
+  for (var i = 1; i < values.length; i++) {
+    var status = String(values[i][statusCol] || "");
+    if (status === "Received" || status === "In review" || status === "Active") {
+      try { runChecksForReference_(String(values[i][refCol]), ["OIG LEIE", "SAM"]); } catch (err) { console.error(err); }
+    }
+  }
+}
+
+function runChecksForReference_(reference, only) {
+  var cfg = readConfig_();
+  if (cfg.error) return;
+  var ss = SpreadsheetApp.openById(cfg.sheetId);
+  var sheet = ss.getSheetByName("Applications");
+  var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
+  var header = values[0];
+  var refCol = header.indexOf("Reference Number");
+  var payloadCol = header.indexOf("Check Payload");
+  var nameCol = header.indexOf("Applicant Name");
+  if (nameCol < 0) nameCol = header.indexOf("Last Name");
+  var payload = null;
+  var applicantName = "";
+  var role = "";
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][refCol]) !== reference) continue;
+    payload = JSON.parse(values[i][payloadCol] || "{}");
+    applicantName = payload.lastName + ", " + payload.firstName;
+    role = payload.roleLabel;
+  }
+  if (!payload) return;
+  var csv = fetchLeie_(false);
+  var rows = [];
+  function push(check, interpreted) {
+    if (only && only.indexOf(check) === -1) return;
+    rows.push({
+      "Reference Number": reference, "Applicant Name": applicantName, "Role": role, "Check": check, "Applies": "Yes",
+      "Date Checked": Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd HH:mm:ss z"), "Checked By": "Automated",
+      "Result": interpreted.result, "Details": interpreted.details, "Source URL": interpreted.sourceUrl, "Notes": ""
+    });
+  }
+  if (!only || only.indexOf("NPI") !== -1) push("NPI", payload.npi ? fetchNpi_(payload) : { result: "Manual check needed", details: "No NPI on the application.", sourceUrl: NPI_API });
+  if (!only || only.indexOf("OIG LEIE") !== -1) push("OIG LEIE", csv.error ? csv : matchLeie_(payload, csv.text, csv.fetchedAt));
+  if (!only || only.indexOf("SAM") !== -1) push("SAM", fetchSam_(payload, cfg.samKey));
+  push("NPDB", { result: "Manual check needed", details: "Use the NPDB Query Prep row. NPDB is not called by this application.", sourceUrl: "https://www.npdb.hrsa.gov/" });
+  if (rows.length) writeRows_(ensureSheet_(ss, "Verification Log", VERIFICATION_HEADERS), VERIFICATION_HEADERS, rows);
+}
+
+function fetchNpi_(payload) {
+  var url = NPI_API + encodeURIComponent(payload.npi);
+  try {
+    var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (response.getResponseCode() !== 200) return { result: "Error", details: "NPPES returned " + response.getResponseCode(), sourceUrl: url };
+    return interpretNpi_(payload, JSON.parse(response.getContentText()), url);
+  } catch (err) {
+    console.error(err);
+    return { result: "Error", details: "NPPES could not be reached.", sourceUrl: url };
+  }
+}
+
+function interpretNpi_(payload, body, url) {
+  url = url || (NPI_API + payload.npi);
+  var results = body && body.results;
+  if (!body || !body.result_count || !results || !results.length) return { result: "Discrepancy", details: "NPI " + payload.npi + " was not found in NPPES.", sourceUrl: url };
+  var record = results[0];
+  var basic = record.basic || {};
+  var first = String(basic.first_name || basic.authorized_official_first_name || "");
+  var last = String(basic.last_name || basic.authorized_official_last_name || "");
+  var taxonomy = "";
+  (record.taxonomies || []).forEach(function (item) { if (!taxonomy || item.primary) taxonomy = item.desc || taxonomy; });
+  var nv = (record.addresses || []).some(function (address) { return String(address.state || "").toUpperCase() === "NV"; });
+  var details = "NPPES status " + (basic.status || "unknown") + ". Taxonomy: " + (taxonomy || "not listed") + ". Nevada practice location: " + (nv ? "yes" : "no") + ".";
+  if (norm_(first) !== norm_(payload.firstName) || norm_(last) !== norm_(payload.lastName)) return { result: "Discrepancy", details: "NPPES name " + first + " " + last + " does not match the application. " + details, sourceUrl: url };
+  if (String(basic.status || "") !== "A") return { result: "Discrepancy", details: details, sourceUrl: url };
+  if (!nv) return { result: "Discrepancy", details: details, sourceUrl: url };
+  return { result: "Verified", details: details, sourceUrl: url };
+}
+
+function fetchLeie_(force) {
+  var props = PropertiesService.getScriptProperties();
+  var folderId = props.getProperty("DRIVE_PARENT_FOLDER_ID");
+  var fileId = props.getProperty("LEIE_FILE_ID");
+  var fetchedAt = props.getProperty("LEIE_FETCHED_AT") || "";
+  var stale = !fetchedAt || (Date.now() - Date.parse(fetchedAt)) > 30 * 24 * 60 * 60 * 1000;
+  if (!force && fileId && !stale) {
+    try { return { text: DriveApp.getFileById(fileId).getBlob().getDataAsString(), fetchedAt: fetchedAt }; } catch (err) { console.error(err); }
+  }
+  try {
+    var response = UrlFetchApp.fetch(LEIE_URL, { muteHttpExceptions: true });
+    if (response.getResponseCode() !== 200) return { error: true, result: "Error", details: "LEIE download returned " + response.getResponseCode(), sourceUrl: LEIE_URL, fetchedAt: fetchedAt };
+    var text = response.getContentText();
+    var folder = DriveApp.getFolderById(folderId);
+    var file = folder.createFile(Utilities.newBlob(text, "text/csv", "LEIE-UPDATED.csv"));
+    lockDown_(file);
+    props.setProperty("LEIE_FILE_ID", file.getId());
+    fetchedAt = new Date().toISOString();
+    props.setProperty("LEIE_FETCHED_AT", fetchedAt);
+    return { text: text, fetchedAt: fetchedAt };
+  } catch (err) {
+    console.error(err);
+    return { error: true, result: "Error", details: "LEIE could not be downloaded.", sourceUrl: LEIE_URL, fetchedAt: fetchedAt };
+  }
+}
+
+function matchLeie_(payload, csv, fetchedAt) {
+  var rows = parseCsv_(csv || "");
+  if (rows.length < 2) return { result: "Error", details: "The LEIE file was empty.", sourceUrl: LEIE_URL };
+  var header = rows[0].map(function (cell) { return String(cell || "").toUpperCase(); });
+  var lastCol = header.indexOf("LASTNAME");
+  var firstCol = header.indexOf("FIRSTNAME");
+  var npiCol = header.indexOf("NPI");
+  if (lastCol < 0 || firstCol < 0) return { result: "Error", details: "The LEIE file did not contain name columns.", sourceUrl: LEIE_URL };
+  var hits = 0;
+  for (var i = 1; i < rows.length; i++) {
+    if (norm_(rows[i][lastCol]) !== norm_(payload.lastName) || norm_(rows[i][firstCol]) !== norm_(payload.firstName)) continue;
+    var rowNpi = npiCol >= 0 ? String(rows[i][npiCol] || "").replace(/\D/g, "") : "";
+    if (payload.npi && rowNpi && rowNpi !== payload.npi) continue;
+    hits++;
+  }
+  var when = fetchedAt || "unknown date";
+  if (hits) return { result: "Possible match, review", details: hits + " LEIE row(s) matched the name" + (payload.npi ? " and did not conflict with the NPI" : "") + ". File date " + when + ".", sourceUrl: LEIE_URL };
+  return { result: "No match", details: "No LEIE row matched last name plus first name. File date " + when + ".", sourceUrl: LEIE_URL };
+}
+
+function fetchSam_(payload, apiKey) {
+  var source = SAM_URL + "?classification=Individual&exclusionName=" + encodeURIComponent(payload.firstName + " " + payload.lastName);
+  if (!apiKey) return { result: "Manual check needed", details: "SAM_API_KEY is not set.", sourceUrl: SAM_URL };
+  try {
+    var response = UrlFetchApp.fetch(source + "&api_key=" + encodeURIComponent(apiKey), { muteHttpExceptions: true });
+    if (response.getResponseCode() !== 200) return { result: "Error", details: "SAM returned " + response.getResponseCode(), sourceUrl: source };
+    return interpretSam_(JSON.parse(response.getContentText()), source);
+  } catch (err) {
+    console.error(err);
+    return { result: "Error", details: "SAM could not be reached.", sourceUrl: source };
+  }
+}
+
+function interpretSam_(body, sourceUrl) {
+  var total = body && (body.totalRecords || (body.results && body.results.length) || 0);
+  if (!total) return { result: "No match", details: "SAM exclusions returned no active record for this name.", sourceUrl: sourceUrl };
+  return { result: "Possible match, review", details: total + " SAM exclusion record(s) were returned for this name.", sourceUrl: sourceUrl };
+}
+
+function buildTracker_(ss) {
+  var first = ss.getSheets()[0];
+  first.setName("Applications");
+  writeHeaders_(first, APPLICATION_HEADERS);
+  writeHeaders_(ss.insertSheet("Verification Log"), VERIFICATION_HEADERS);
+  var expirations = ss.insertSheet("Expirations");
+  writeHeaders_(expirations, EXPIRATION_HEADERS);
+  writeHeaders_(ss.insertSheet("NPDB Query Prep"), NPDB_HEADERS);
+  dropdown_(ss.getSheetByName("Applications"), "Status", ["Received", "In review", "Active", "Inactive", "Denied"]);
+  dropdown_(ss.getSheetByName("Verification Log"), "Result", ["Verified", "Discrepancy", "Possible match, review", "No match", "Error", "Manual check needed"]);
+  dropdown_(expirations, "Status", ["On file", "Renewed", "Expired", "Due"]);
+  colorExpirations_(expirations);
+}
+
+function colorExpirations_(sheet) {
+  var range = sheet.getRange("A2:G500");
+  var date = "$E2";
+  var status = "$F2";
+  function rule(formula, color) {
+    return SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground(color).setRanges([range]).build();
+  }
+  sheet.setConditionalFormatRules([
+    rule('=AND(' + status + '<>"Renewed",' + date + '<>"",' + date + '<TODAY())', "#f4c7c3"),
+    rule('=AND(' + status + '<>"Renewed",' + date + '<>"",' + date + '>=TODAY(),' + date + '<=TODAY()+30)', "#fce5cd"),
+    rule('=AND(' + status + '<>"Renewed",' + date + '<>"",' + date + '>TODAY()+30,' + date + '<=TODAY()+60)', "#fff2cc"),
+    rule('=AND(' + status + '<>"Renewed",' + date + '<>"",' + date + '>TODAY()+60,' + date + '<=TODAY()+90)', "#fff8e1")
+  ]);
+}
+
+function dropdown_(sheet, header, values) {
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var col = headers.indexOf(header);
+  if (col < 0) return;
+  var rule = SpreadsheetApp.newDataValidation().requireValueInList(values, true).setAllowInvalid(true).build();
+  sheet.getRange(2, col + 1, 499, 1).setDataValidation(rule);
+}
+
+function installMonthlyTriggers_() {
+  var have = {};
+  ScriptApp.getProjectTriggers().forEach(function (trigger) { have[trigger.getHandlerFunction()] = true; });
+  if (!have.refreshLeieMonthly) ScriptApp.newTrigger("refreshLeieMonthly").timeBased().onMonthDay(2).atHour(5).create();
+  if (!have.rescreenActiveMonthly) ScriptApp.newTrigger("rescreenActiveMonthly").timeBased().onMonthDay(2).atHour(6).create();
+}
+
+function writeHeaders_(sheet, headers) {
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
+  sheet.setFrozenRows(1);
+  sheet.setFrozenColumns(1);
 }
 
 function ensureSheet_(ss, name, headers) {
   var sheet = ss.getSheetByName(name);
   if (!sheet) sheet = ss.insertSheet(name);
-  if (sheet.getLastRow() === 0) {
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
-    sheet.setFrozenRows(1);
-    return sheet;
-  }
+  if (sheet.getLastRow() === 0) { writeHeaders_(sheet, headers); return sheet; }
   var width = Math.max(sheet.getLastColumn(), 1);
   var existing = sheet.getRange(1, 1, 1, width).getValues()[0];
   var have = {};
@@ -1013,173 +1016,157 @@ function writeRows_(sheet, headers, objects) {
   var existing = sheet.getRange(1, 1, 1, width).getValues()[0];
   var col = {};
   existing.forEach(function (header, index) { if (header) col[String(header)] = index; });
-  var start = sheet.getLastRow() + 1;
   var values = objects.map(function (obj) {
     var row = [];
     for (var i = 0; i < existing.length; i++) row.push("");
-    Object.keys(obj).forEach(function (key) {
-      if (col[key] === undefined) return;
-      row[col[key]] = safeCell_(obj[key]);
-    });
+    Object.keys(obj).forEach(function (key) { if (col[key] !== undefined) row[col[key]] = safeCell_(obj[key]); });
     return row;
   });
-  sheet.getRange(start, 1, values.length, existing.length).setValues(values).setWrap(true);
+  sheet.getRange(sheet.getLastRow() + 1, 1, values.length, existing.length).setValues(values).setWrap(true);
+}
+
+function checkPayload_(value) {
+  var dea = "";
+  value.documents.forEach(function (doc) { if (doc.id === "dea" && doc.held !== "no") dea = doc.number; });
+  return {
+    firstName: value.personal.firstName, lastName: value.personal.lastName, npi: value.personal.npi,
+    email: value.personal.email, roleLabel: value.roleLabel, dea: dea
+  };
+}
+
+function signatureLog_(value) {
+  var lines = [];
+  Object.keys(value.signatures).forEach(function (id) {
+    var signature = value.signatures[id];
+    if (!signature) return;
+    lines.push(signatureLabel_(id) + " | " + signature.signedBy + " | " + signature.signedAt + " | IP unavailable");
+  });
+  if (value.caqh && value.caqh.signedAt) lines.push("CAQH | " + value.caqh.signedBy + " | " + value.caqh.signedAt + " | IP unavailable");
+  return lines.join("\n");
+}
+
+function privilegeText_(value) {
+  if (value.privilegeActions && value.privilegeActions.length) {
+    return value.privilegeActions.filter(function (item) { return item.action !== "none"; }).map(function (item) { return item.action + ": " + item.name; }).join("\n");
+  }
+  return (value.privileges || []).join("\n");
 }
 
 function credentialSummary_(documents) {
-  return documents.filter(function (doc) { return doc.number; }).map(function (doc) {
-    return doc.label + ": " + doc.number + (doc.expires ? " (expires " + doc.expires + ")" : "");
-  }).join("\n");
+  return documents.filter(function (doc) { return doc.number; }).map(function (doc) { return doc.label + ": " + doc.number; }).join("\n");
 }
-
 function heldSummary_(documents, id) {
-  var doc = findDoc_(documents, id);
+  var doc = null;
+  documents.forEach(function (item) { if (item.id === id) doc = item; });
   if (!doc) return "";
   if (doc.held === "no") return "States not held";
   return [doc.number, doc.expires ? "expires " + doc.expires : ""].filter(Boolean).join(", ");
 }
-
-function documentSummary_(documents) {
-  return documents.map(function (doc) {
-    if (doc.held === "no") return doc.label + " | states not held";
-    var links = (doc.links || []).join(", ");
-    return [doc.label, doc.number, doc.expires ? "expires " + doc.expires : "", links || (doc.files.length ? "on file" : "not submitted")].filter(Boolean).join(" | ");
-  }).join("\n");
+function appliesManual_(check, value) {
+  var role = SUMMIT_CONFIG.roles[value.role];
+  if (check === "DEA") return role.requiredDocs.indexOf("dea") !== -1 ? "Yes" : (role.ifHeldDocs.indexOf("dea") !== -1 ? "If held" : "No");
+  if (check === "Nevada Board of Pharmacy") return role.requiredDocs.indexOf("nv_pharmacy") !== -1 ? "Yes" : (role.ifHeldDocs.indexOf("nv_pharmacy") !== -1 ? "If held" : "No");
+  if (check === "NPDB" || check === "Malpractice and claims history") return role.malpractice || role.npiRequired ? "Yes" : "No";
+  if (check === "Board certification") return role.requiredDocs.indexOf("board_cert") !== -1 || role.requiredDocs.indexOf("nbcrna") !== -1 ? "Yes" : "No";
+  return "Yes";
 }
-
-function immunizationSummary_(immunizations) {
-  return immunizations.map(function (imm) {
-    if (imm.choice === "decline" && imm.signature) {
-      return imm.label + " | declination | " + imm.signature.signedBy + " | " + imm.signature.signedAt;
-    }
-    var due = imm.id === "tb" && imm.date ? "due " + addMonthsIso_(imm.date, 12) : "";
-    return [imm.label, imm.date ? "date " + imm.date : "record", due, (imm.links || []).join(", ")].filter(Boolean).join(" | ");
-  }).join("\n");
+function signatureLabel_(id) {
+  var labels = { esign: "Electronic signature consent", bylaws: "Bylaws agreement", release: "Authorization and release", medicare: "Medicare acknowledgment", provider: "Provider attestation", questionnaire: "Health questionnaire", peer_review: "Peer review", hipaa: "HIPAA", background: "Background and exclusion checks", attachments: "Attachments certification", health_status: "Health status", privilege: "Privilege certification", job: "Job description acknowledgment", cme: "CME / CEU attestation", specimen: "Signature specimen", fluoro: "Fluoroscopy addendum", caqh: "CAQH", resignation: "Resignation", document_update: "Document update certification" };
+  return labels[id] || id;
 }
-
-function referenceSummary_(references) {
-  return references.map(function (ref, index) {
-    return (index + 1) + ". " + [ref.name, ref.credentials, ref.organization, ref.phone, ref.email, ref.relationship, ref.yearsKnown + " years"].join(", ");
-  }).join("\n");
+function applicationType_(id) {
+  var found = null;
+  SUMMIT_CONFIG.applicationTypes.forEach(function (item) { if (item.id === id) found = item; });
+  return found;
 }
-
-function findDoc_(documents, id) {
-  for (var i = 0; i < documents.length; i++) if (documents[i].id === id) return documents[i];
-  return null;
+function reqHasLicense_(req) {
+  var ids = { nv_md: 1, nv_rn: 1, nv_aprn: 1, nv_pa_aprn: 1, nv_rad: 1 };
+  return req.documents.some(function (doc) { return ids[doc.id]; });
 }
-
-function privilegesNeedFluoro_(privileges) {
-  return (privileges || []).some(function (item) {
-    return /fluoro|vertebroplasty|kyphoplasty/i.test(item);
-  });
+function namesContainOther_(names) { return names.some(function (name) { return /other procedures/i.test(name); }); }
+function intersects_(left, right) { return (left || []).some(function (item) { return (right || []).indexOf(item) !== -1; }); }
+function cleanFirstAssist_(raw, role, type) {
+  if (!role || role.privilegeForm !== "first_assist" || (type !== "initial" && type !== "reappointment")) return null;
+  var assist = raw || {};
+  return { appointmentType: clip_(assist.appointmentType, 20), supervisingPhysician: clip_(assist.supervisingPhysician, 120), tasks: assist.tasks || [], surgeons: assist.surgeons || [] };
 }
-
-function lockDown_(file) {
-  try {
-    file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
-  } catch (err) {
-    console.error(err);
-    file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
-  }
-  if (isPublic_(file)) {
-    fail_("The credentialing file storage is not private. The application was not kept. Please contact the administrator at " + ADMIN_EMAIL + ".");
-  }
+function cleanResignation_(raw, type) {
+  if (type !== "resignation") return null;
+  var resignation = raw || {};
+  return { effectiveDate: clip_(resignation.effectiveDate, 10), scope: resignation.scope || "", reason: clip_(resignation.reason, 2000), acknowledged: resignation.acknowledged === true };
 }
-
-function isPublic_(file) {
+function assertOwnerOnly_(file, label) {
   var access = file.getSharingAccess();
-  return access === DriveApp.Access.ANYONE || access === DriveApp.Access.ANYONE_WITH_LINK;
+  if (access !== DriveApp.Access.PRIVATE) fail_("The " + label + " is shared beyond its owner. The application was not saved.");
+  var owner = "";
+  try { owner = file.getOwner() ? file.getOwner().getEmail() : ""; } catch (err) { console.error(err); }
+  var extras = [];
+  try { extras = extras.concat(file.getEditors() || []); } catch (err) { console.error(err); }
+  try { extras = extras.concat(file.getViewers() || []); } catch (err) { console.error(err); }
+  var other = extras.some(function (person) {
+    var email = "";
+    try { email = person.getEmail(); } catch (err) { console.error(err); }
+    return email && email !== owner;
+  });
+  if (other) fail_("The " + label + " is shared with someone other than the owner. The application was not saved.");
 }
-
+function lockDown_(file) {
+  try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); }
+  catch (err) { console.error(err); file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW); }
+  if (file.getSharingAccess() !== DriveApp.Access.PRIVATE) fail_("A new credentialing file could not be kept private.");
+}
 function rateOk_(email) {
   try {
     var cache = CacheService.getScriptCache();
-    var key = "rl_" + sha_(email.toLowerCase()).slice(0, 32);
+    var key = "rl_" + sha_(email).slice(0, 32);
     var count = Number(cache.get(key) || "0");
     if (count >= 5) return false;
     cache.put(key, String(count + 1), 3600);
     return true;
-  } catch (err) {
-    console.error(err && err.stack ? err.stack : err);
-    return true;
-  }
+  } catch (err) { console.error(err); return true; }
 }
-
 function sha_(text) {
-  var bytes = Utilities.computeDigest(Utilities.Digest.SHA_256, text);
-  return bytes.map(function (b) {
+  return Utilities.computeDigest(Utilities.Digest.SHA_256, text).map(function (b) {
     var n = (b + 256) % 256;
     return (n < 16 ? "0" : "") + n.toString(16);
   }).join("");
 }
-
-function makeReference_() {
-  var day = Utilities.formatDate(new Date(), ZONE, "yyyyMMdd");
-  var token = Utilities.getUuid().replace(/-/g, "").slice(0, 8).toUpperCase();
-  return "SSC-" + day + "-" + token;
+function makeReference_(type) {
+  var prefix = "SSC";
+  SUMMIT_CONFIG.applicationTypes.forEach(function (item) { if (item.id === type) prefix = item.prefix; });
+  return prefix + "-" + Utilities.formatDate(new Date(), ZONE, "yyyyMMdd") + "-" + Utilities.getUuid().replace(/-/g, "").slice(0, 8).toUpperCase();
 }
-
-function json_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.TEXT);
-}
-
-function fail_(message) {
-  var err = new Error(message);
-  err.clientSafe = true;
-  throw err;
-}
-
+function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.TEXT); }
+function fail_(message) { var err = new Error(message); err.clientSafe = true; throw err; }
 function safeCell_(value) {
   if (value === null || value === undefined) return "";
+  if (Object.prototype.toString.call(value) === "[object Date]") return value;
   var text = String(value);
   if (text.length > 45000) text = text.slice(0, 45000) + " [truncated]";
   if (/^[=+\-@\t\r]/.test(text)) return "'" + text;
   return text;
 }
-
+function asDate_(iso) {
+  if (!isoDateOk_(iso)) return "";
+  var parts = iso.split("-");
+  return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+}
 function safeName_(name) {
   var text = String(name || "").replace(/[/\\?%*:|"<>#\r\n]/g, " ").replace(/\s+/g, " ").trim();
-  if (!text || text === "." || text === "..") text = "file";
-  return text.slice(0, 120);
+  return (text || "file").slice(0, 120);
 }
-
-function oneLine_(value) {
-  return String(value || "").replace(/[\r\n]+/g, " ").slice(0, 180);
-}
-
-function clip_(value, max) {
-  return String(value === null || value === undefined ? "" : value).replace(/[\r\n]+/g, " ").trim().slice(0, max);
-}
-
-function requireText_(value, message, errors) {
-  if (!value) errors.push(message);
-}
-
-function digits_(value) {
-  return String(value || "").replace(/\D/g, "");
-}
-
-function money_(value) {
-  var text = String(value === null || value === undefined ? "" : value).replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return NaN;
-  return Number(text);
-}
-
-function emailOk_(value) {
-  return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(String(value || ""));
-}
-
-function stateOk_(value) {
-  return /^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/.test(value);
-}
-
+function oneLine_(value) { return String(value || "").replace(/[\r\n]+/g, " ").slice(0, 180); }
+function clip_(value, max) { return String(value === null || value === undefined ? "" : value).replace(/[\r\n]+/g, " ").trim().slice(0, max); }
+function requireText_(value, message, errors) { if (!value) errors.push(message); }
+function digits_(value) { return String(value || "").replace(/\D/g, ""); }
+function money_(value) { var text = String(value === null || value === undefined ? "" : value).replace(/[$,\s]/g, ""); return /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : NaN; }
+function emailOk_(value) { return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(String(value || "")); }
+function stateOk_(value) { return /^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/.test(value); }
 function isoDateOk_(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
   var parts = value.split("-");
-  var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
-  return date.toISOString().slice(0, 10) === value;
+  return new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))).toISOString().slice(0, 10) === value;
 }
-
 function addMonthsIso_(iso, months) {
   var parts = String(iso || "").split("-");
   if (parts.length !== 3) return "";
@@ -1187,11 +1174,9 @@ function addMonthsIso_(iso, months) {
   var day = date.getUTCDate();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() + months);
-  var last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-  date.setUTCDate(Math.min(day, last));
+  date.setUTCDate(Math.min(day, new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate()));
   return date.toISOString().slice(0, 10);
 }
-
 function addDaysIso_(iso, days) {
   var parts = String(iso || "").split("-");
   if (parts.length !== 3) return "";
@@ -1199,48 +1184,29 @@ function addDaysIso_(iso, days) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
-
-function laToday_() {
-  return Utilities.formatDate(new Date(), ZONE, "yyyy-MM-dd");
+function cleanStamp_(value, cfg) {
+  var text = String(value || "");
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(text)) return "";
+  var time = Date.parse(text);
+  if (isNaN(time) || time > cfg.now + 5 * 60 * 1000 || time < cfg.now - 7 * 24 * 60 * 60 * 1000) return "";
+  return new Date(time).toISOString();
 }
-
-function includesName_(signed, part) {
-  var hay = String(signed || "").toLowerCase();
-  var needle = String(part || "").trim().toLowerCase();
-  return !!needle && hay.indexOf(needle) !== -1;
-}
-
+function includesName_(signed, part) { var needle = String(part || "").trim().toLowerCase(); return !!needle && String(signed || "").toLowerCase().indexOf(needle) !== -1; }
+function norm_(value) { return String(value || "").toLowerCase().replace(/[^a-z]/g, ""); }
 function npiOk_(npi) {
   if (!/^\d{10}$/.test(npi)) return false;
   var digits = ("80840" + npi).split("");
-  var sum = 0;
-  var alt = false;
-  for (var i = digits.length - 1; i >= 0; i--) {
-    var n = Number(digits[i]);
-    if (alt) {
-      n *= 2;
-      if (n > 9) n -= 9;
-    }
-    sum += n;
-    alt = !alt;
-  }
+  var sum = 0; var alt = false;
+  for (var i = digits.length - 1; i >= 0; i--) { var n = Number(digits[i]); if (alt) { n *= 2; if (n > 9) n -= 9; } sum += n; alt = !alt; }
   return sum % 10 === 0;
 }
-
 function deaOk_(value) {
-  var text = String(value || "").toUpperCase().replace(/[\s-]/g, "");
-  var match = /^[A-Z]{2}(\d)(\d)(\d)(\d)(\d)(\d)(\d)$/.exec(text);
+  var match = /^[A-Z]{2}(\d)(\d)(\d)(\d)(\d)(\d)(\d)$/.exec(String(value || "").toUpperCase().replace(/[\s-]/g, ""));
   if (!match) return false;
-  var odds = Number(match[1]) + Number(match[3]) + Number(match[5]);
-  var evens = (Number(match[2]) + Number(match[4]) + Number(match[6])) * 2;
-  return String(odds + evens).slice(-1) === match[7];
+  var total = Number(match[1]) + Number(match[3]) + Number(match[5]) + 2 * (Number(match[2]) + Number(match[4]) + Number(match[6]));
+  return String(total).slice(-1) === match[7];
 }
-
-function extOf_(name) {
-  var match = /\.([A-Za-z0-9]+)$/.exec(String(name || ""));
-  return match ? match[1].toLowerCase() : "";
-}
-
+function extOf_(name) { var match = /\.([A-Za-z0-9]+)$/.exec(String(name || "")); return match ? match[1].toLowerCase() : ""; }
 function sniffMime_(bytes) {
   function at(index) { return bytes[index] & 255; }
   var n = bytes.length;
@@ -1249,7 +1215,6 @@ function sniffMime_(bytes) {
   if (n >= 8 && at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47 && at(4) === 0x0d && at(5) === 0x0a && at(6) === 0x1a && at(7) === 0x0a) return "image/png";
   return "";
 }
-
 function containsSsnKey_(value) {
   if (!value || typeof value !== "object") return false;
   var keys = Object.keys(value);
@@ -1258,4 +1223,19 @@ function containsSsnKey_(value) {
     if (containsSsnKey_(value[keys[i]])) return true;
   }
   return false;
+}
+function parseCsv_(text) {
+  var rows = []; var row = []; var cell = ""; var quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (quoted) {
+      if (ch === '"') { if (text.charAt(i + 1) === '"') { cell += '"'; i++; } else quoted = false; }
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows;
 }

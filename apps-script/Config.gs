@@ -1,0 +1,443 @@
+/* Shared credentialing rules for the static page and Apps Script.
+   Keep this file identical to apps-script/Config.gs. */
+var SUMMIT_CONFIG = {
+  immunizations: [
+    { id: "hbv", label: "Hepatitis B", declinable: true, needsDate: false, hint: "Vaccine series or a positive titer. A signed declination is accepted." },
+    { id: "mmr", label: "MMR (measles, mumps, rubella)", declinable: false, needsDate: false, hint: "Two doses, a positive titer, or a physician note of contraindication." },
+    { id: "varicella", label: "Varicella", declinable: false, needsDate: false, hint: "Two doses, a positive titer, or a physician note of contraindication." },
+    { id: "tdap", label: "Tdap (tetanus, diphtheria, pertussis)", declinable: false, needsDate: false, hint: "A Tdap record, or a physician note of contraindication." },
+    { id: "flu", label: "Influenza", declinable: true, needsDate: true, dateLabel: "Date given", hint: "A dose dated within the past 12 months, or a signed declination." },
+    { id: "covid", label: "COVID-19", declinable: true, needsDate: false, hint: "A vaccination record, or a signed declination." },
+    { id: "tb", label: "Tuberculosis test", declinable: false, needsDate: true, dateLabel: "Test date", hint: "A PPD or IGRA dated within the past 12 months. This cannot be declined." }
+  ],
+  healthQuestions: [
+    { id: "q1", text: "Have you had any malpractice claims or suits in the past 10 years?" },
+    { id: "q2", text: "Have you had hospital or ambulatory surgery center privileges lost, restricted, or reduced?" },
+    { id: "q3", text: "Have you had a license investigated, disciplined, placed on probation, restricted, or surrendered in any state?" },
+    { id: "q4", text: "Have you had professional liability coverage lost or limited?" },
+    { id: "q5", text: "Have you had a DEA or state controlled-substance registration restricted, suspended, or revoked?" },
+    { id: "q6", text: "Have you had a criminal conviction, including a plea of no contest, other than a minor traffic offense?" },
+    { id: "q7", text: "Have you ever been excluded, suspended, or sanctioned by Medicare, Medicaid, or another federal health care program?" },
+    { id: "q8", text: "Have you resigned, or withdrawn an application, while under investigation?" },
+    { id: "q9", text: "Do you have a current physical or mental health condition, or substance use, that could affect your ability to practice safely?" },
+    { id: "q10", text: "Have you had a lapse in, or loss of, board certification?" }
+  ],
+  fluoroViews: ["AP", "Lateral", "Oblique", "Spot views"],
+  fluoroProcedures: [
+    "Cervical, thoracic, or lumbar epidural injections",
+    "Transforaminal epidural injections",
+    "Facet joint injections",
+    "Medial branch blocks",
+    "Radiofrequency ablation",
+    "Sacroiliac joint injections",
+    "Other pain procedures"
+  ],
+  firstAssistGroups: [
+    { title: "Preoperative", tasks: ["Patient positioning", "Positioning equipment", "Skin prep and draping", "Participate in time-out"] },
+    { title: "Exposure and hemostasis", tasks: ["Retraction", "Suction", "Hemostasis", "Tourniquet application"] },
+    { title: "Tissue handling", tasks: ["Clamp / cut / ligate", "Graft harvesting", "Instrument passing and counts", "Drains / trocars / lines"] },
+    { title: "Closure", tasks: ["Fascia", "Skin", "Drains", "Local anesthetic infiltration"] },
+    { title: "Postoperative", tasks: ["Dressings", "Operative note", "PACU hand-off"] }
+  ],
+  docs: {
+    cv: { label: "Curriculum vitae", hint: "Explain any gap longer than 6 months on your profile." },
+    photo_id: { label: "Government photo ID" },
+    badge_photo: { label: "Badge photo", image: true, hint: "A recent head-and-shoulders photo, JPEG or PNG." },
+    degree: { label: "Degree or diploma" },
+    degree_nursing: { label: "Nursing degree" },
+    degree_anesthesia: { label: "Nurse anesthesia diploma" },
+    residency: { label: "Residency certificate" },
+    fellowship: { label: "Fellowship certificate", hint: "Upload this only if you completed a fellowship." },
+    board_cert: { label: "Board certification or eligibility letter", number: true, numberLabel: "Certificate or letter reference" },
+    nv_md: { label: "Nevada medical license", number: true, numberLabel: "Nevada medical license number", expires: true },
+    nv_rn: { label: "Nevada RN license", number: true, numberLabel: "Nevada RN license number", expires: true },
+    nv_aprn: { label: "Nevada APRN license with CRNA recognition", number: true, numberLabel: "Nevada APRN license number", expires: true },
+    nv_pa_aprn: { label: "Nevada PA or APRN license", number: true, numberLabel: "Nevada PA or APRN license number", expires: true },
+    nbcrna: { label: "NBCRNA certification", number: true, numberLabel: "NBCRNA certification number", expires: true },
+    nccpa: { label: "NCCPA, ANCC, or AANP certification", number: true, numberLabel: "Certification number", expires: true },
+    dea: { label: "DEA registration", number: true, numberLabel: "DEA number", expires: true, dea: true, schedules: true, hint: "The certificate must include schedules 2, 2N, 3, 3N, 4, and 5 when this registration is required." },
+    nv_pharmacy: { label: "Nevada Board of Pharmacy registration", number: true, numberLabel: "Nevada Board of Pharmacy number", expires: true },
+    npi_doc: { label: "NPI confirmation", hint: "NPPES letter or a screenshot of the NPI registry." },
+    malpractice: { label: "Malpractice face sheet", hint: "Declarations page showing at least $1,000,000 per occurrence and $3,000,000 aggregate." },
+    case_log: { label: "24-month case log" },
+    bls: { label: "BLS certification", expires: true },
+    acls: { label: "ACLS certification", expires: true },
+    pals: { label: "PALS certification", expires: true },
+    fluoro_train: { label: "Fluoroscopy training", hint: "Training for the fluoroscopy privileges you are requesting. This is not authorization to operate the C-arm." },
+    fluoro_train: { label: "Fluoroscopy training" },
+    cme: { label: "CME or CEU record", hint: "Documentation for the current license cycle." },
+    ref_letters: { label: "Reference letters" },
+    ahp_application: { label: "Allied health professional application" },
+    supervising_agreement: { label: "Supervising physician agreement" },
+    job_description: { label: "Signed job description" },
+    training_cert: { label: "Training certificates for added privileges" },
+    cst: { label: "CST certification", number: true, numberLabel: "CST number", expires: true },
+    arrt: { label: "ARRT certification", number: true, numberLabel: "ARRT number", expires: true },
+    nv_rad: { label: "Nevada radiologic technologist license", number: true, numberLabel: "Nevada radiologic technologist number", expires: true }
+  },
+  roles: {
+    md_pain: role_("md_pain", "Pain Management physician", "Physician", "pain", true),
+    anesthesiologist: role_("anesthesiologist", "Anesthesiologist", "Physician", "anesthesia", true),
+    md_neuro: role_("md_neuro", "Neurosurgeon (spinal cord and peripheral nerve stimulation)", "Physician", "neuro", true),
+    crna: role_("crna", "CRNA", "Anesthesia", "crna", true),
+    first_assist: role_("first_assist", "Surgical First Assist (PA-C/NP)", "Allied health", "first_assist", true),
+    md_rad: role_("md_rad", "Radiologist", "Physician", null, true),
+    rn: role_("rn", "RN", "Nursing", null, false),
+    don: role_("don", "Director of Nursing", "Nursing", null, false),
+    surgical_tech: role_("surgical_tech", "Surgical Tech", "Allied health", null, false),
+    rad_tech: role_("rad_tech", "Radiology Tech", "Allied health", null, false),
+    ma: role_("ma", "Medical Assistant", "Allied health", null, false)
+  }
+};
+
+function role_(id, label, group, form, licensee) {
+  var common = {
+    id: id, label: label, group: group, privilegeForm: form, licensee: licensee,
+    caqh: false, cmeFile: false, cmeAttestation: false, references: 2, referenceLetters: false,
+    npiRequired: false, malpractice: false, caseLog: false, acls: "no",
+    requiredDocs: [], ifHeldDocs: [], optionalDocs: [], privileges: [], fluoroPrivileges: [],
+    schools: [{ id: "school", label: "School or program" }]
+  };
+  if (id === "md_pain" || id === "anesthesiologist" || id === "md_neuro" || id === "md_rad") {
+    common.caqh = true; common.cmeFile = true; common.cmeAttestation = true;
+    common.references = 3; common.referenceLetters = true; common.npiRequired = true;
+    common.malpractice = true; common.caseLog = true;
+    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "residency", "board_cert", "nv_md", "npi_doc", "malpractice", "case_log", "bls", "cme", "ref_letters"];
+    common.optionalDocs = ["fellowship"];
+    common.schools = [{ id: "medical_school", label: "Medical school" }, { id: "residency", label: "Residency program" }];
+    if (id !== "md_rad") {
+      common.requiredDocs.push("dea", "nv_pharmacy");
+      common.acls = "required";
+    } else {
+      common.ifHeldDocs.push("dea", "nv_pharmacy");
+      common.requiredDocs.push("job_description");
+    }
+  }
+  if (id === "md_pain") {
+    common.privileges = painPrivileges_();
+    common.fluoroPrivileges = painFluoro_();
+  }
+  if (id === "anesthesiologist") common.privileges = anesthesiaPrivileges_();
+  if (id === "md_neuro") {
+    common.privileges = neuroPrivileges_();
+    common.fluoroPrivileges = neuroFluoro_();
+  }
+  if (id === "crna") {
+    common.caqh = true; common.cmeFile = true; common.cmeAttestation = true;
+    common.references = 3; common.referenceLetters = true; common.npiRequired = true;
+    common.malpractice = true; common.caseLog = true; common.acls = "required";
+    common.requiredDocs = ["cv", "nv_rn", "nv_aprn", "nbcrna", "npi_doc", "degree_nursing", "degree_anesthesia", "malpractice", "case_log", "bls", "acls", "photo_id", "badge_photo", "ref_letters", "cme"];
+    common.ifHeldDocs = ["pals", "dea", "nv_pharmacy"];
+    common.privileges = crnaPrivileges_();
+    common.schools = [{ id: "nursing_school", label: "Nursing school" }, { id: "anesthesia_program", label: "Nurse anesthesia program" }];
+  }
+  if (id === "first_assist") {
+    common.caqh = true; common.cmeAttestation = true; common.references = 3;
+    common.npiRequired = true; common.malpractice = true; common.acls = "ifHeld";
+    common.requiredDocs = ["ahp_application", "cv", "nv_pa_aprn", "nccpa", "npi_doc", "malpractice", "supervising_agreement", "bls", "photo_id", "badge_photo"];
+    common.ifHeldDocs = ["dea", "acls"];
+    common.schools = [{ id: "professional_school", label: "PA or NP program" }];
+  }
+  if (id === "rn" || id === "don") {
+    common.cmeAttestation = true; common.acls = "required"; common.references = id === "don" ? 3 : 2;
+    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "nv_rn", "bls", "acls", "job_description"];
+    common.schools = [{ id: "nursing_school", label: "Nursing school" }];
+  }
+  if (id === "surgical_tech") {
+    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "cst", "bls", "job_description"];
+  }
+  if (id === "rad_tech") {
+    common.cmeAttestation = true;
+    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "nv_rad", "arrt", "bls", "job_description"];
+  }
+  if (id === "ma") {
+    common.requiredDocs = ["cv", "photo_id", "badge_photo", "degree", "bls", "job_description"];
+  }
+  return common;
+}
+
+function painPrivileges_() {
+  return [
+    "History and Physical Procedural",
+    "Fluoroscopy and Interpretation of Image",
+    "Epidural injection (cervical, lumbar, thoracic, sacral)",
+    "Facet injections, cervical or lumbar",
+    "Trigger point injections",
+    "Kyphoplasty / Vertebroplasty",
+    "Endoscopic disc / spine procedures",
+    "Subarachnoid neurolysis (cervical, thoracic, lumbar)",
+    "Radiofrequency neurolytics",
+    "Trial / implantation of spinal cord stimulator",
+    "Insertion of intraspinal pain pump",
+    "Interspinous process device implantation",
+    "Intradiscal procedures",
+    "Minimally invasive SI joint fusion",
+    "MILD procedure",
+    "Celiac plexus block",
+    "IV regional nerve block",
+    "Stellate ganglion block",
+    "Lumbar sympathetic block",
+    "Other peripheral nerve blocks",
+    "Sacroiliac injection",
+    "Piriformis muscle injections",
+    "Discography",
+    "Sacroiliac joint fusion",
+    "Peripheral nerve stimulation",
+    "Other sympathetic blocks",
+    "Occipital nerve stimulator (trial / implantation)",
+    "Supervision and direction of RNs in minimal sedation/anxiolysis and of CRNAs in moderate (conscious) sedation",
+    "Other procedures, please list below"
+  ];
+}
+function painFluoro_() {
+  return [
+    "Fluoroscopy and Interpretation of Image",
+    "Epidural injection (cervical, lumbar, thoracic, sacral)",
+    "Facet injections, cervical or lumbar",
+    "Kyphoplasty / Vertebroplasty",
+    "Endoscopic disc / spine procedures",
+    "Subarachnoid neurolysis (cervical, thoracic, lumbar)",
+    "Radiofrequency neurolytics",
+    "Trial / implantation of spinal cord stimulator",
+    "Insertion of intraspinal pain pump",
+    "Interspinous process device implantation",
+    "Intradiscal procedures",
+    "Minimally invasive SI joint fusion",
+    "MILD procedure",
+    "Celiac plexus block",
+    "Stellate ganglion block",
+    "Lumbar sympathetic block",
+    "Sacroiliac injection",
+    "Discography",
+    "Sacroiliac joint fusion",
+    "Peripheral nerve stimulation",
+    "Other sympathetic blocks",
+    "Occipital nerve stimulator (trial / implantation)"
+  ];
+}
+function anesthesiaPrivileges_() {
+  return [
+    "General anesthesia",
+    "Monitored anesthesia care (MAC)",
+    "IV sedation",
+    "Regional anesthesia",
+    "Spinal / intrathecal anesthesia",
+    "Epidural (caudal / lumbar / thoracic)",
+    "Brachial plexus (axillary / interscalene / supraclavicular)",
+    "Intravenous regional (Bier)",
+    "Peripheral nerve injections",
+    "Local / topical",
+    "Emergency management",
+    "Other procedures"
+  ];
+}
+function crnaPrivileges_() {
+  return [
+    "General anesthesia (physician supervision required, N/A for independent request)",
+    "Monitored anesthesia care (MAC)",
+    "IV sedation",
+    "Intravenous regional (Bier)",
+    "Local / topical",
+    "Emergency management",
+    "Other procedures"
+  ];
+}
+function neuroPrivileges_() {
+  return [
+    "Percutaneous lead placement, epidural",
+    "Paddle / plate lead placement via laminectomy",
+    "Percutaneous lead implantation, epidural",
+    "Paddle / plate lead implantation via laminectomy",
+    "Pulse generator / receiver implantation, subcutaneous",
+    "Revision or removal of lead(s), percutaneous",
+    "Revision or removal of lead(s), laminectomy",
+    "Revision or replacement of pulse generator or receiver",
+    "Electronic analysis and programming of implanted system",
+    "Dorsal root ganglion (DRG) stimulation, lead placement",
+    "Sacral neuromodulation for bladder dysfunction (trial / permanent)",
+    "Lead implantation, peripheral nerve (open or percutaneous)",
+    "Lead implantation, cranial or occipital nerve",
+    "Pulse generator implantation",
+    "Revision or removal of electrode array",
+    "Revision or removal of pulse generator",
+    "Temporary percutaneous PNS (60-day trial)",
+    "Electronic analysis and programming",
+    "Intraoperative guidance for lead / catheter placement",
+    "Supervision of CRNA",
+    "History and physical procedural",
+    "Fluoroscopy and interpretation of image",
+    "Emergency management"
+  ];
+}
+function neuroFluoro_() {
+  return [
+    "Percutaneous lead placement, epidural",
+    "Percutaneous lead implantation, epidural",
+    "Revision or removal of lead(s), percutaneous",
+    "Dorsal root ganglion (DRG) stimulation, lead placement",
+    "Sacral neuromodulation for bladder dysfunction (trial / permanent)",
+    "Temporary percutaneous PNS (60-day trial)",
+    "Intraoperative guidance for lead / catheter placement",
+    "Fluoroscopy and interpretation of image"
+  ];
+}
+
+SUMMIT_CONFIG.applicationTypes = [
+  { id: "initial", label: "Initial appointment", prefix: "INI" },
+  { id: "reappointment", label: "Reappointment / revalidation", prefix: "REAP" },
+  { id: "change", label: "Change of privileges", prefix: "CHG" },
+  { id: "resignation", label: "Voluntary resignation / termination of privileges", prefix: "RES" },
+  { id: "document_update", label: "Document update", prefix: "DOC" }
+];
+
+var RENEWABLE_DOCS = ["nv_md", "nv_rn", "nv_aprn", "nv_pa_aprn", "nv_rad", "dea", "nv_pharmacy", "board_cert", "nbcrna", "nccpa", "cst", "arrt", "malpractice", "bls", "acls", "pals"];
+
+function requirementsFor(roleId, applicationType, flags) {
+  var role = SUMMIT_CONFIG.roles[roleId];
+  flags = flags || {};
+  if (!role || !applicationType) return null;
+  var documents = [];
+  function add(id, mode) {
+    if (!SUMMIT_CONFIG.docs[id]) return;
+    for (var i = 0; i < documents.length; i++) if (documents[i].id === id) return;
+    documents.push({ id: id, mode: mode });
+  }
+  var privilegeMode = "none";
+  var showJob = false;
+  var signatures = [];
+  var immunizations = [];
+  var schools = false;
+  var specimen = false;
+  var caqh = false;
+  var questionnaire = false;
+  var healthStatus = false;
+  var changesSince = false;
+  var reason = "no";
+  var references = 0;
+  var referenceLetters = false;
+  var emergency = false;
+  var providerOnFile = false;
+
+  if (applicationType === "initial") {
+    role.requiredDocs.forEach(function (id) { add(id, "required"); });
+    role.ifHeldDocs.forEach(function (id) { add(id, "ifHeld"); });
+    role.optionalDocs.forEach(function (id) { add(id, "optional"); });
+    if (flags.fluoro) add("fluoro_train", "required");
+    immunizations = SUMMIT_CONFIG.immunizations.map(function (item) { return item.id; });
+    privilegeMode = role.privilegeForm ? "request" : "none";
+    showJob = !role.privilegeForm;
+    schools = true;
+    specimen = true;
+    caqh = role.caqh;
+    questionnaire = true;
+    healthStatus = true;
+    emergency = true;
+    references = role.references;
+    referenceLetters = role.referenceLetters;
+    signatures = ["esign", "bylaws", "release", "medicare", "provider", "questionnaire", "peer_review", "hipaa", "background", "attachments", "health_status"];
+    if (role.privilegeForm) signatures.push("privilege");
+    if (showJob) signatures.push("job");
+    if (role.cmeAttestation) signatures.push("cme");
+    if (caqh) signatures.push("caqh");
+    if (flags.fluoro) signatures.push("fluoro");
+    signatures.push("specimen");
+  } else if (applicationType === "reappointment") {
+    licenseDocs_(roleId).forEach(function (id) { add(id, "required"); });
+    if (role.requiredDocs.indexOf("dea") !== -1) add("dea", "required");
+    else if (role.ifHeldDocs.indexOf("dea") !== -1) add("dea", "ifHeld");
+    if (role.requiredDocs.indexOf("nv_pharmacy") !== -1) add("nv_pharmacy", "required");
+    else if (role.ifHeldDocs.indexOf("nv_pharmacy") !== -1) add("nv_pharmacy", "ifHeld");
+    ["board_cert", "nbcrna", "nccpa", "arrt", "cst"].forEach(function (id) {
+      if (role.requiredDocs.indexOf(id) !== -1) add(id, "required");
+    });
+    if (role.malpractice) add("malpractice", "required");
+    if (role.requiredDocs.indexOf("bls") !== -1) add("bls", "required");
+    if (role.acls === "required") add("acls", "required");
+    else if (role.acls === "ifHeld" || role.ifHeldDocs.indexOf("acls") !== -1) add("acls", "ifHeld");
+    if (role.caseLog) add("case_log", "required");
+    if (role.cmeFile) add("cme", "required");
+    immunizations = ["flu", "tb"];
+    privilegeMode = role.privilegeForm ? "request" : "none";
+    showJob = !role.privilegeForm;
+    specimen = !!flags.specimenChanged;
+    caqh = role.caqh;
+    questionnaire = true;
+    healthStatus = true;
+    changesSince = true;
+    providerOnFile = true;
+    emergency = true;
+    signatures = ["esign", "bylaws", "release", "medicare", "provider", "questionnaire", "peer_review", "hipaa", "background", "attachments", "health_status"];
+    if (role.privilegeForm) signatures.push("privilege");
+    if (showJob) signatures.push("job");
+    if (role.cmeAttestation) signatures.push("cme");
+    if (caqh) signatures.push("caqh");
+    if (flags.fluoro) signatures.push("fluoro");
+    if (specimen) signatures.push("specimen");
+  } else if (applicationType === "change") {
+    if (!role.privilegeForm) return { error: "Change of privileges applies to a role with a privilege form." };
+    privilegeMode = "add-remove";
+    if ((flags.addedPrivileges || []).length) {
+      add("case_log", "required");
+      add("training_cert", "required");
+    }
+    if (flags.addedFluoro) {
+      add("fluoro_train", "required");
+      signatures.push("fluoro");
+    }
+    reason = "required";
+    signatures = ["esign", "privilege", "provider", "release"].concat(flags.addedFluoro ? ["fluoro"] : []);
+  } else if (applicationType === "resignation") {
+    privilegeMode = role.privilegeForm ? "resign" : "none";
+    reason = "optional";
+    signatures = ["resignation"];
+  } else if (applicationType === "document_update") {
+    renewableDocs_(role).forEach(function (id) { add(id, "update"); });
+    signatures = ["document_update"];
+  } else return null;
+
+  return {
+    documents: documents,
+    immunizations: immunizations,
+    privilegeMode: privilegeMode,
+    showJob: showJob,
+    signatures: unique_(signatures),
+    schools: schools,
+    specimen: specimen,
+    caqh: caqh,
+    questionnaire: questionnaire,
+    healthStatus: healthStatus,
+    changesSince: changesSince,
+    reason: reason,
+    references: references,
+    referenceLetters: referenceLetters,
+    emergency: emergency,
+    providerOnFile: providerOnFile,
+    fluoro: !!flags.fluoro || !!flags.addedFluoro
+  };
+}
+
+function licenseDocs_(roleId) {
+  var map = {
+    md_pain: ["nv_md"], anesthesiologist: ["nv_md"], md_neuro: ["nv_md"], md_rad: ["nv_md"],
+    crna: ["nv_rn", "nv_aprn"], first_assist: ["nv_pa_aprn"], rn: ["nv_rn"], don: ["nv_rn"],
+    rad_tech: ["nv_rad"], surgical_tech: ["cst"], ma: []
+  };
+  return map[roleId] || [];
+}
+
+function renewableDocs_(role) {
+  var known = {};
+  role.requiredDocs.concat(role.ifHeldDocs, role.optionalDocs).forEach(function (id) { known[id] = true; });
+  if (role.malpractice) known.malpractice = true;
+  if (role.requiredDocs.indexOf("bls") !== -1) known.bls = true;
+  return RENEWABLE_DOCS.filter(function (id) { return known[id]; });
+}
+
+function unique_(list) {
+  var seen = {};
+  return list.filter(function (item) {
+    if (seen[item]) return false;
+    seen[item] = true;
+    return true;
+  });
+}
