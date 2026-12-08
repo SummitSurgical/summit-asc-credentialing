@@ -116,8 +116,6 @@ function role_(id, label, group, form, licensee) {
       common.requiredDocs.push("job_description");
       common.caseLog = false;
       common.requiredDocs = common.requiredDocs.filter(function (docId) { return docId !== "case_log"; });
-      common.privilegeForm = "radiology";
-      common.privileges = [];
     }
   }
   if (id === "md_pain") {
