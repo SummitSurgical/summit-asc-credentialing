@@ -33,6 +33,11 @@ function classifyCredentialFile_(name) {
     cv: "cv", malpractice: "insurance", case_log: "caselog", reference: "references",
     acls: "lifesupport", bls: "lifesupport", pals: "lifesupport"
   };
+  if (/\(signed\)\.pdf$/i.test(text)) {
+    if (/TB Education|Tuberculosis/i.test(text)) return "tb";
+    if (/Influenza|mask/i.test(text)) return "influenza";
+    return "attestations";
+  }
   if (/^signature-|^initials-/.test(text)) return "attestations";
   return groups[id] || "uploads";
 }

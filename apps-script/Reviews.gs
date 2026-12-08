@@ -106,8 +106,18 @@ function htmlEscape_(value) {
   return String(value == null ? "" : value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function signatureSrc_(signature) {
+  if (!signature) return "";
+  if (typeof signature === "string") return signature.indexOf("data:image/") === 0 ? signature : "";
+  if (signature.bytes) {
+    try { return "data:" + (signature.mime || "image/png") + ";base64," + Utilities.base64Encode(signature.bytes); }
+    catch (err) { console.error(err); return ""; }
+  }
+  if (signature.drawing) return signatureSrc_(signature.drawing);
+  return "";
+}
 function signatureImg_(signature) {
-  var drawing = signature && signature.drawing ? String(signature.drawing) : "";
+  var drawing = signatureSrc_(signature);
   if (drawing.indexOf("data:image/") !== 0) return "<div class=\"line\"></div>";
   return "<img class=\"sign\" alt=\"Signature\" src=\"" + drawing.replace(/"/g, "") + "\">";
 }
@@ -720,6 +730,90 @@ function writeLetterPdf_(folder, value, kind, dates, lines, filename, mdSignatur
   } catch (err) { console.error(err); return ""; }
 }
 
+function signedParagraphs_(id, value, extra) {
+  if (id === "tb") return tbSignedParagraphs_(extra);
+  if (id === "flu") {
+    var base = (SUMMIT_CONFIG.signedDocs.flu && SUMMIT_CONFIG.signedDocs.flu.paragraphs) || [];
+    var reason = extra && extra.fluDecline ? "Reason for declining: " + extra.fluDecline.reason + ". " + extra.fluDecline.reasonText : "";
+    return base.concat(reason ? [reason] : []);
+  }
+  if (id === "provider") {
+    var role = SUMMIT_CONFIG.roles[value.role] || {};
+    var key = role.licensee ? "provider" : "provider_staff";
+    return (SUMMIT_CONFIG.signedDocs[key] && SUMMIT_CONFIG.signedDocs[key].paragraphs) || [];
+  }
+  if (id.indexOf("imm-") === 0) return (SUMMIT_CONFIG.signedDocs.decline && SUMMIT_CONFIG.signedDocs.decline.paragraphs) || [];
+  var doc = SUMMIT_CONFIG.signedDocs[id];
+  var paragraphs = doc && doc.paragraphs ? doc.paragraphs.slice() : [];
+  if (id === "fluoro") {
+    paragraphs.push("Views: " + ((value.fluoroViews || []).join(", ") || "none checked"));
+    paragraphs.push("Procedures: " + ((value.fluoroProcs || []).join(", ") || "none checked"));
+  }
+  if (id === "cme" && extra && extra.hours) paragraphs.push("Hours completed this cycle: " + extra.hours);
+  return paragraphs;
+}
+function tbSignedParagraphs_(imm) {
+  var form = SUMMIT_CONFIG.tbForm;
+  var lines = [form.citation, form.instruction, form.acknowledgment];
+  (form.topics || []).forEach(function (row) { lines.push(row.topic + ": " + row.points); });
+  (imm && imm.questions || []).forEach(function (item) { lines.push((item.answer || "") + " — " + item.text); });
+  (imm && imm.risks || []).forEach(function (item) { lines.push((item.answer || "") + " — " + item.text); });
+  if (imm && imm.education) lines.push(form.educationLabel);
+  if (imm && imm.choice !== "test") lines.push(form.waiver);
+  return lines;
+}
+function signedTitle_(id, extra) {
+  if (id === "tb") return "Annual TB Education and Acknowledgment";
+  if (id === "flu") return SUMMIT_CONFIG.signedDocs.flu.title;
+  if (id === "provider") return SUMMIT_CONFIG.signedDocs.provider.title;
+  if (id.indexOf("imm-") === 0) return (extra && extra.label ? extra.label : "Immunization") + " declination";
+  var doc = SUMMIT_CONFIG.signedDocs[id];
+  return doc ? doc.title : id;
+}
+function signedRecordPlan_(value) {
+  var plan = [];
+  Object.keys(value.signatures || {}).forEach(function (id) {
+    var signature = value.signatures[id];
+    if (!signature || !signature.signedBy) return;
+    plan.push({ id: id, title: signedTitle_(id, signature), paragraphs: signedParagraphs_(id, value, signature), signature: signature });
+  });
+  (value.immunizations || []).forEach(function (imm) {
+    if (!imm || !imm.signature || !imm.signature.signedBy) return;
+    var id = imm.id === "tb" ? "tb" : (imm.id === "flu" ? "flu" : "imm-" + imm.id);
+    if (imm.id !== "tb" && imm.choice !== "decline") return;
+    plan.push({ id: id, title: signedTitle_(id, imm), paragraphs: signedParagraphs_(id, value, imm), signature: imm.signature });
+  });
+  if (value.caqh && value.caqh.signedBy && value.caqh.drawing) {
+    plan.push({ id: "caqh", title: signedTitle_("caqh"), paragraphs: signedParagraphs_("caqh", value, value.caqh), signature: value.caqh });
+  }
+  return plan;
+}
+function signedPdfHtml_(record, value) {
+  var paragraphs = (record.paragraphs || []).map(function (line) { return "<p>" + htmlEscape_(line) + "</p>"; }).join("");
+  var when = "";
+  try { when = Utilities.formatDate(new Date(record.signature.signedAt), ZONE, "MMMM d, yyyy h:mm:ss a z"); }
+  catch (err) { when = String(record.signature.signedAt || ""); }
+  var hash = "";
+  try { hash = sha_((record.paragraphs || []).join("\n")).slice(0, 12); } catch (err) { hash = ""; }
+  var initials = record.signature.initials ? "<p>Initials</p>" + signatureImg_(record.signature.initials) : "";
+  return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>@page{size:letter;margin:0.7in}body{font:12px/1.45 Georgia,serif;color:#242424}h1{font-size:18px}.meta{color:#5c5c5c}.sign{height:48px}</style></head><body>" +
+    SUMMIT_MARK + "<p style=\"letter-spacing:.08em;font-weight:700\">SUMMIT SURGICAL CENTER</p><h1>" + htmlEscape_(record.title) + "</h1>" + paragraphs +
+    "<p><strong>Typed name.</strong> " + htmlEscape_(record.signature.signedBy) + "</p>" + signatureImg_(record.signature) + initials +
+    "<p><strong>Signed.</strong> " + htmlEscape_(when) + "</p>" +
+    "<p class=\"meta\">Summit Surgical Center | " + htmlEscape_(value.reference || "") + " | " + htmlEscape_(when) + " | " + htmlEscape_(value.typeLabel || value.applicationType || "") + " | text " + htmlEscape_(SUMMIT_CONFIG.signedDocsVersion || "") + " " + htmlEscape_(hash) + "</p></body></html>";
+}
+function saveSignedDocuments_(folder, value) {
+  var links = [];
+  try {
+    signedRecordPlan_(value).forEach(function (record) {
+      var name = personFileName_(value, record.title + " (signed)");
+      var created = folder.createFile(htmlToPdfBlob_(signedPdfHtml_(record, value), name));
+      lockDown_(created);
+      links.push(record.title + " | " + created.getUrl());
+    });
+    value.signedDocumentLinks = links.join("\n");
+  } catch (err) { console.error(err); }
+}
 function mailAdmin_(cfg, reference, sentence, link) {
   var body = ["Summit Surgical Center", "", sentence, "", "Reference: " + reference, link || "", "", "The applicant is not emailed automatically.", "", "Summit Surgical Center"].join("\n");
   MailApp.sendEmail({

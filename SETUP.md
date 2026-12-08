@@ -55,6 +55,12 @@ To rebuild the surveyor PDF:
 
 The combined file is also rebuilt automatically after submission, after primary source verification, and after each privilege sign-off. A one-shot `buildCombinedFile` trigger continues the job when the folder is large. It is not part of `installTriggers`.
 
+An NPI that passes the check digit is compared with the NPPES registry when the application is submitted. A missing record, an organization NPI, or a different provider name is rejected without showing the other name. If the registry cannot be reached, the application is accepted and NPI Name Check is `NPI name check pending - registry unavailable`. The same comparison runs when the NPI field loses focus.
+
+Each signed step is saved as `Last, First - Title (signed).pdf` in the applicant folder and linked in Signed Documents. The combined credentialing file includes those PDFs.
+
+Resume emails are sent only when the draft has a first and last name and the address matches the email on the draft, the page has been open at least 5 seconds, and the honeypot is empty. Each address is limited to 8 emails an hour, and every address together is limited to 50 a day. Draft folders older than 30 days are removed by last-saved time. A submitted application is not removed.
+
 Letter wording in `config.js` is marked `DRAFT WORDING FOR ADMIN REVIEW`. The generated letters use that body text and are not emailed to the applicant. The administrator receives a message with the file link when the delineation is final and when the appointment letter is fully signed.
 
 The parent folder and the spreadsheet must be private to the owner. `doPost` refuses to save if either is shared as Anyone, Anyone with the link, the domain, or with any other person.
