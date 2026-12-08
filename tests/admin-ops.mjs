@@ -17,7 +17,8 @@ const context = {
   },
   Utilities: {
     base64Decode() { return []; },
-    base64Encode() { return ""; },
+    base64Encode(bytes) { return Buffer.from(bytes).toString("base64"); },
+    newBlob(data) { return { getBytes() { return data; } }; },
     formatDate() { return "2026-12-08"; },
     getUuid() { return crypto.randomUUID(); },
     computeDigest(algorithm, text) {
@@ -36,7 +37,7 @@ const context = {
   PropertiesService: { getScriptProperties() { return { getProperty(key) { return props[key] || ""; }, setProperty(key, value) { props[key] = value; } }; } }
 };
 vm.createContext(context);
-["Config.gs", "Code.gs", "Compliance.gs", "Reviews.gs"].forEach((name) => {
+["Config.gs", "Code.gs", "Compliance.gs", "Reviews.gs", "Packet.gs"].forEach((name) => {
   vm.runInContext(fs.readFileSync(new URL("../apps-script/" + name, import.meta.url), "utf8"), context, { filename: name });
 });
 
@@ -97,5 +98,82 @@ const csvResponse = context.doGet({ parameter: { action: "roster-export", format
 assert(csvResponse.mime === "text/csv" && csvResponse.body.indexOf("Name,Role\n") === 0 && csvResponse.body.indexOf("{") !== 0, "format=csv is a raw text/csv body");
 const wrapped = context.doGet({ parameter: { action: "roster-export", adminToken: "correct-token" } });
 assert(wrapped.mime === "text/plain" && JSON.parse(wrapped.body).csv.indexOf("Name,Role") === 0, "roster-export without format stays JSON");
+
+let openedBylaws = "";
+context.DriveApp = {
+  getFileById(id) {
+    openedBylaws = id;
+    const large = id === "TooLargeForTheSurveyorPacket1";
+    return {
+      getName() { return "Medical Staff Bylaws.pdf"; },
+      getMimeType() { return "application/pdf"; },
+      getSize() { return large ? 2 * 1024 * 1024 : 4; },
+      getBlob() { return { getBytes() { return [37, 80, 68, 70]; } }; }
+    };
+  }
+};
+const bylawsResponse = context.doGet({ parameter: { action: "bylaws", file: "not-this-file", fileId: "also-not-this" } });
+const bylaws = JSON.parse(bylawsResponse.body);
+assert(bylawsResponse.mime === "text/plain" && bylaws.status === "file", "bylaws is JSON the page can turn into a Blob");
+assert(openedBylaws === "1iZl-Yr71JedyQsOjRBDeLBHwNtsGC_nc", "the request file id is ignored");
+assert(bylaws.fileId === openedBylaws && bylaws.label === "View Medical Staff Bylaws (DRAFT for testing)", "the draft label and configured file are returned");
+assert(bylaws.data === Buffer.from([37, 80, 68, 70]).toString("base64") && bylaws.mime === "application/pdf", "the PDF bytes are base64");
+props.BYLAWS_FILE_ID = "SignedBylawsFileId123456";
+props.BYLAWS_LABEL = "View Medical Staff Bylaws";
+const swapped = JSON.parse(context.doGet({ parameter: { action: "bylaws", file: "1iZl-Yr71JedyQsOjRBDeLBHwNtsGC_nc" } }).body);
+assert(openedBylaws === "SignedBylawsFileId123456" && swapped.label === "View Medical Staff Bylaws", "script properties swap the file and the label");
+const smallPacket = context.bylawsPacketBytes_();
+assert(Array.from(smallPacket.bytes).join(",") === "37,80,68,70", "a small bylaws PDF is included in the combined file");
+props.BYLAWS_FILE_ID = "TooLargeForTheSurveyorPacket1";
+const referencePacket = context.bylawsPacketBytes_();
+assert(String(referencePacket.bytes).indexOf("TooLargeForTheSurveyorPacket1") !== -1 && String(referencePacket.bytes).indexOf("View Medical Staff Bylaws") !== -1, "a large bylaws PDF is a version and file-id page");
+delete props.BYLAWS_FILE_ID;
+delete props.BYLAWS_LABEL;
+
+const reviewToken = "AbcdEFghij0123456789KLMNOPQRSTuvwxyz12";
+const peerToken = "peerToken0123456789abcdefghijklmnopqrstuv";
+const reviewHash = context.sha_(reviewToken);
+const peerHash = context.sha_(peerToken);
+assert(/^[0-9a-f]{64}$/.test(reviewHash) && reviewHash === context.sha_(reviewToken) && peerHash !== reviewHash, "review and peer tokens still hash to a stable SHA-256");
+const reviewValues = [
+  ["Token Hash", "Reference Number", "Stage", "Expires", "Status", "Created", "Signed At", "Signer Name", "Decisions"],
+  [reviewHash, "INI-1", "md", "2027-01-01", "Open", "2026-12-08", "", "", ""]
+];
+context.SpreadsheetApp = {
+  openById() {
+    return {
+      getSheetByName(name) {
+        if (name === "Reviews") {
+          return {
+            getLastRow() { return reviewValues.length; },
+            getLastColumn() { return reviewValues[0].length; },
+            getRange() { return { getValues() { return reviewValues; } }; }
+          };
+        }
+        if (name === "Peer Evaluations") {
+          return {
+            getLastRow() { return 2; },
+            getLastColumn() { return 2; },
+            getRange() { return { getValues() { return [["Token Hash", "Reference Number", "Status"], [peerHash, "INI-1", "Sent"]]; } }; }
+          };
+        }
+        return null;
+      }
+    };
+  }
+};
+const reviewRow = context.findTokenRow_({ sheetId: "sheet" }, reviewToken);
+assert(reviewRow && reviewRow.reference === "INI-1" && reviewRow.stage === "md", "a stored review token still opens after the raw admin-token change");
+assert(context.findTokenRow_({ sheetId: "sheet" }, peerToken) === null, "another token does not open that review");
+const peerOpen = context.peerPayload_({ sheetId: "sheet" }, peerToken);
+assert(peerOpen.status === "open" && peerOpen.reference === "INI-1", "a stored peer token still opens");
+digestThrows = true;
+assert(context.sha_(reviewToken) === "" && context.findTokenRow_({ sheetId: "sheet" }, reviewToken) === null, "an empty review hash does not match a stored link");
+assert(context.peerPayload_({ sheetId: "sheet" }, peerToken).status === "error", "an empty peer hash does not match a stored link");
+digestThrows = false;
+console.log("smoke: review and peer token hashes still match the stored SHA-256 after raw admin-token comparison");
+
+const portal = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+assert(portal.indexOf("View Medical Staff Bylaws (DRAFT for testing)") !== -1 && portal.indexOf('id="bylaws-read"') !== -1 && portal.indexOf("action=bylaws") !== -1, "the attestation step links the draft bylaws and keeps the checkbox");
 
 console.log("OK admin operations");

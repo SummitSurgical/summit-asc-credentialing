@@ -2,6 +2,8 @@
    Keep this file identical to apps-script/Config.gs. */
 var APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxbZ3tHnBDAQ-X_SyLIdYaeH57ntZK3nSavI56YV8AXzUVNKn4ExEVRF6mpl_Y-jP_8Sw/exec";
 var PORTAL_URL = "https://summitsurgical.github.io/summit-asc-credentialing/";
+var BYLAWS_FILE_ID = "1iZl-Yr71JedyQsOjRBDeLBHwNtsGC_nc";
+var BYLAWS_LABEL = "View Medical Staff Bylaws (DRAFT for testing)";
 var SUMMIT_CONFIG = {
   immunizations: [
     { id: "hbv", label: "Hepatitis B", declinable: true, needsDate: false, hint: "Vaccine series or a positive titer. A signed declination is accepted." },

@@ -67,6 +67,13 @@ var MANUAL_CHECKS = [
 
 function doGet(e) {
   var params = e && e.parameter ? e.parameter : {};
+  if (String(params.action || "") === "bylaws") {
+    try { return json_(serveBylaws_()); }
+    catch (err) {
+      console.error(err && err.stack ? err.stack : err);
+      return json_({ status: "error", message: "The bylaws file could not be opened." });
+    }
+  }
   if (String(params.action || "") === "npiCheck") return json_(handleNpiCheck_(params));
   if (String(params.action || "") === "roster-export" || String(params.action || "") === "rebuildFile" || String(params.action || "") === "startReview" || String(params.action || "") === "sendPeerInvites") {
     if (!adminOk_(params.adminToken)) return json_({ status: "error", message: "The administrator token was not accepted." });
@@ -1912,6 +1919,38 @@ function makeReference_(type) {
   var prefix = "SSC";
   SUMMIT_CONFIG.applicationTypes.forEach(function (item) { if (item.id === type) prefix = item.prefix; });
   return prefix + "-" + Utilities.formatDate(new Date(), ZONE, "yyyyMMdd") + "-" + Utilities.getUuid().replace(/-/g, "").slice(0, 8).toUpperCase();
+}
+function bylawsFileId_() {
+  var override = "";
+  try { override = String(PropertiesService.getScriptProperties().getProperty("BYLAWS_FILE_ID") || "").trim(); } catch (err) { console.error(err); }
+  var id = override || String(typeof BYLAWS_FILE_ID === "string" ? BYLAWS_FILE_ID : "").trim();
+  if (!/^[A-Za-z0-9_-]{20,80}$/.test(id)) return "";
+  return id;
+}
+function bylawsLabel_() {
+  var override = "";
+  try { override = String(PropertiesService.getScriptProperties().getProperty("BYLAWS_LABEL") || "").trim(); } catch (err) { console.error(err); }
+  return override || String(typeof BYLAWS_LABEL === "string" ? BYLAWS_LABEL : "") || "View Medical Staff Bylaws (DRAFT for testing)";
+}
+function serveBylaws_() {
+  var id = bylawsFileId_();
+  var label = bylawsLabel_();
+  if (!id) return { status: "error", message: "The bylaws file is not configured.", label: label };
+  try {
+    var file = DriveApp.getFileById(id);
+    if (file.getSize() > 12 * 1024 * 1024) return { status: "error", message: "The bylaws file is too large to open from the portal.", label: label, fileId: id };
+    return {
+      status: "file",
+      label: label,
+      name: file.getName(),
+      mime: file.getMimeType() || "application/pdf",
+      fileId: id,
+      data: Utilities.base64Encode(file.getBlob().getBytes())
+    };
+  } catch (err) {
+    console.error(err);
+    return { status: "error", message: "The bylaws file could not be opened.", label: label };
+  }
 }
 function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.TEXT); }
 function csv_(text) { return ContentService.createTextOutput(String(text == null ? "" : text)).setMimeType(ContentService.MimeType.CSV); }
